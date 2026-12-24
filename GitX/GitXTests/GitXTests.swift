@@ -1360,6 +1360,204 @@ struct AppUpdateServiceTests {
         #expect(reloaded.autoCheckUpdates == false)
         #expect(reloaded.skippedUpdateVersion == "0.1.9")
     }
+
+    private static func sampleReleaseJSON(
+        tag: String = "v0.2.1",
+        downloadURL: String? = nil,
+        draft: Bool = false,
+        prerelease: Bool = false
+    ) -> Data {
+        let validSHA = "822508f74984d5baadfb43cbf400000000000000000000000000000000abcdef"
+        let url = downloadURL ?? "https://github.com/zcnovice/GitX/releases/download/\(tag)/GitX-\(tag).dmg"
+        let json = """
+        {
+            "tag_name": "\(tag)",
+            "name": "GitX \(tag)",
+            "body": "Release notes for \(tag)",
+            "html_url": "https://github.com/zcnovice/GitX/releases/tag/\(tag)",
+            "published_at": "2026-12-24T08:00:00Z",
+            "draft": \(draft),
+            "prerelease": \(prerelease),
+            "assets": [
+                {
+                    "name": "GitX-\(tag).dmg",
+                    "browser_download_url": "\(url)",
+                    "size": 5431234,
+                    "content_type": "application/x-apple-diskimage",
+                    "digest": "sha256:\(validSHA)"
+                }
+            ]
+        }
+        """
+        return Data(json.utf8)
+    }
+
+    private static func httpResponse(url: URL, statusCode: Int, headers: [String: String] = [:]) -> HTTPURLResponse {
+        HTTPURLResponse(url: url, statusCode: statusCode, httpVersion: "HTTP/1.1", headerFields: headers)!
+    }
+
+    private actor RequestRecorder {
+        var requests: [URLRequest] = []
+        func record(_ request: URLRequest) { requests.append(request) }
+        func snapshot() -> [URLRequest] { requests }
+    }
+
+    @Test func prefersStaticManifestAndSkipsGitHubAPI() async throws {
+        let manifestData = Self.sampleReleaseJSON(tag: "v0.2.1")
+        let recorder = RequestRecorder()
+
+        let outcome = try await AppUpdateService.fetchLatestRelease(
+            currentVersion: "0.2.0",
+            etag: nil,
+            etagSource: nil,
+            cachedData: nil,
+            transport: { request in
+                await recorder.record(request)
+                if request.url == AppUpdateService.latestManifestEndpoint {
+                    return (manifestData, Self.httpResponse(url: request.url!, statusCode: 200, headers: ["ETag": "\"m-v021\""]))
+                }
+                Issue.record("Unexpected fallback request to \(String(describing: request.url))")
+                return (Data(), Self.httpResponse(url: request.url!, statusCode: 500))
+            },
+            redirectProbe: { _, _ in nil }
+        )
+
+        let requests = await recorder.snapshot()
+        #expect(requests.count == 1)
+        #expect(requests[0].url == AppUpdateService.latestManifestEndpoint)
+        if case let .release(release, etag, source, rawData) = outcome {
+            #expect(release.tagName == "v0.2.1")
+            #expect(etag == "\"m-v021\"")
+            #expect(source == .manifest)
+            #expect(rawData == manifestData)
+        } else {
+            Issue.record("Expected release outcome from manifest")
+        }
+    }
+
+    @Test func usesManifestETagCacheOn304() async throws {
+        let cached = Self.sampleReleaseJSON(tag: "v0.2.0")
+        let recorder = RequestRecorder()
+
+        let outcome = try await AppUpdateService.fetchLatestRelease(
+            currentVersion: "0.2.0",
+            etag: "\"m-v020\"",
+            etagSource: .manifest,
+            cachedData: cached,
+            transport: { request in
+                await recorder.record(request)
+                return (Data(), Self.httpResponse(url: request.url!, statusCode: 304))
+            },
+            redirectProbe: { _, _ in nil }
+        )
+
+        let requests = await recorder.snapshot()
+        #expect(requests.count == 1)
+        #expect(requests[0].value(forHTTPHeaderField: "If-None-Match") == "\"m-v020\"")
+        if case let .release(release, etag, source, _) = outcome {
+            #expect(release.tagName == "v0.2.0")
+            #expect(etag == "\"m-v020\"")
+            #expect(source == .manifest)
+        } else {
+            Issue.record("Expected cached release outcome on 304")
+        }
+    }
+
+    @Test func fallsBackToGitHubAPIWhenManifestReturns404WithoutSendingManifestETag() async throws {
+        let apiData = Self.sampleReleaseJSON(tag: "v0.2.1")
+        let recorder = RequestRecorder()
+
+        let outcome = try await AppUpdateService.fetchLatestRelease(
+            currentVersion: "0.2.0",
+            etag: "\"manifest-etag\"",
+            etagSource: .manifest,
+            cachedData: apiData,
+            transport: { request in
+                await recorder.record(request)
+                if request.url == AppUpdateService.latestManifestEndpoint {
+                    return (Data(), Self.httpResponse(url: request.url!, statusCode: 404))
+                }
+                return (apiData, Self.httpResponse(url: request.url!, statusCode: 200, headers: ["ETag": "\"api-etag\""]))
+            },
+            redirectProbe: { _, _ in nil }
+        )
+
+        let requests = await recorder.snapshot()
+        #expect(requests.count == 2)
+        #expect(requests[0].url == AppUpdateService.latestManifestEndpoint)
+        #expect(requests[1].url == AppUpdateService.latestReleaseEndpoint)
+        #expect(requests[1].value(forHTTPHeaderField: "If-None-Match") == nil)
+        if case let .release(release, etag, source, _) = outcome {
+            #expect(release.tagName == "v0.2.1")
+            #expect(etag == "\"api-etag\"")
+            #expect(source == .api)
+        } else {
+            Issue.record("Expected fallback release outcome from API")
+        }
+    }
+
+    @Test func handlesRateLimitWithRedirectProbeForUpToDateAndNewerVersionWithResetTime() async throws {
+        let resetUnix = String(Int(Date().addingTimeInterval(1800).timeIntervalSince1970))
+        let rateLimitHeaders = ["X-RateLimit-Remaining": "0", "X-RateLimit-Reset": resetUnix]
+
+        let upToDateOutcome = try await AppUpdateService.fetchLatestRelease(
+            currentVersion: "0.2.0",
+            etag: nil,
+            etagSource: nil,
+            cachedData: nil,
+            transport: { request in
+                if request.url == AppUpdateService.latestManifestEndpoint {
+                    return (Data(), Self.httpResponse(url: request.url!, statusCode: 404))
+                }
+                return (Data(), Self.httpResponse(url: request.url!, statusCode: 403, headers: rateLimitHeaders))
+            },
+            redirectProbe: { _, _ in "v0.2.0" }
+        )
+        #expect(upToDateOutcome == .upToDateViaRedirect(version: AppVersion("0.2.0")!))
+
+        do {
+            _ = try await AppUpdateService.fetchLatestRelease(
+                currentVersion: "0.2.0",
+                etag: nil,
+                etagSource: nil,
+                cachedData: nil,
+                transport: { request in
+                    if request.url == AppUpdateService.latestManifestEndpoint {
+                        return (Data(), Self.httpResponse(url: request.url!, statusCode: 404))
+                    }
+                    return (Data(), Self.httpResponse(url: request.url!, statusCode: 403, headers: rateLimitHeaders))
+                },
+                redirectProbe: { _, _ in "v0.3.0" }
+            )
+            Issue.record("Expected rateLimited error when redirect indicates a newer version")
+        } catch let AppUpdateError.rateLimited(resetAt, latestVersionTag) {
+            #expect(latestVersionTag == "v0.3.0")
+            #expect(resetAt != nil)
+            let message = AppUpdateError.rateLimited(resetAt: resetAt, latestVersionTag: latestVersionTag).localizedDescription
+            #expect(message.contains("v0.3.0"))
+        }
+
+        let parsedTag = AppUpdateService.parseLatestTagFromRedirectURL(
+            URL(string: "https://github.com/zcnovice/GitX/releases/tag/v0.3.0")
+        )
+        #expect(parsedTag == "v0.3.0")
+        #expect(AppUpdateService.parseLatestTagFromRedirectURL(URL(string: "https://github.com/zcnovice/GitX/releases/latest")) == nil)
+    }
+
+    @Test func rejectsUntrustedDownloadURLInReleaseManifest() {
+        let evilData = Self.sampleReleaseJSON(
+            tag: "v0.2.1",
+            downloadURL: "https://evil.example/releases/download/v0.2.1/GitX-v0.2.1.dmg"
+        )
+        #expect(throws: AppUpdateError.self) {
+            _ = try AppUpdateService.parseRelease(data: evilData)
+        }
+
+        let draftData = Self.sampleReleaseJSON(tag: "v0.2.1", draft: true)
+        #expect(throws: AppUpdateError.self) {
+            _ = try AppUpdateService.parseRelease(data: draftData)
+        }
+    }
 }
 
 @MainActor
