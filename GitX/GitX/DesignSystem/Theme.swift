@@ -667,21 +667,13 @@ struct GlassHairlineDivider: View {
 struct GlassInputSurfaceModifier: ViewModifier {
     var minHeight: CGFloat = 34
     var cornerRadius: CGFloat = 10
-    @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
         content
             .padding(.horizontal, 12)
             .padding(.vertical, 7)
             .frame(minHeight: minHeight)
-            .background(
-                GitXTheme.subtleFill(scheme: scheme),
-                in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-            )
-            .overlay {
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(GitXTheme.cardBorder(scheme: scheme), lineWidth: 1)
-            }
+            .glassFieldSurface(cornerRadius: cornerRadius)
     }
 }
 
@@ -724,7 +716,12 @@ struct GlassSheetContainer<Header: View, Content: View, Footer: View>: View {
 
     var body: some View {
         ZStack {
-            AmbientCanvasBackground(accentIndex: accentIndex)
+            GlassMenuTint()
+                .overlay {
+                    RadialGradient(colors: [GitXTheme.accentColor(for: accentIndex).opacity(0.08), .clear],
+                                   center: .topTrailing, startRadius: 0, endRadius: 460)
+                }
+                .ignoresSafeArea()
 
             VStack(spacing: 0) {
                 header
@@ -745,6 +742,7 @@ struct GlassSheetContainer<Header: View, Content: View, Footer: View>: View {
                     .padding(.vertical, 14)
             }
         }
+        .presentationBackground(.ultraThinMaterial)
     }
 }
 
@@ -833,7 +831,7 @@ struct FloatingGlassDock: View {
                 }
             }
             .padding(5)
-            .background(.ultraThinMaterial, in: Capsule(style: .continuous))
+            .glassFloatingSurface(in: Capsule(style: .continuous))
             .overlay {
                 Capsule(style: .continuous)
                     .strokeBorder(scheme == .dark ? Color.white.opacity(0.16) : Color.white.opacity(0.85), lineWidth: 1)
@@ -845,7 +843,7 @@ struct FloatingGlassDock: View {
                     .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(scheme == .dark ? Color(hex: 0x34D399) : Color(hex: 0x1E8E62))
                     .frame(width: 40, height: 40)
-                    .background(.ultraThinMaterial, in: Circle())
+                    .glassFloatingSurface(in: Circle())
                     .overlay {
                         Circle()
                             .strokeBorder(scheme == .dark ? Color.white.opacity(0.16) : Color.white.opacity(0.85), lineWidth: 1)
@@ -1042,7 +1040,7 @@ struct ToastOverlay: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
-        .background(.ultraThinMaterial, in: Capsule(style: .continuous))
+        .glassFloatingSurface(in: Capsule(style: .continuous))
         .overlay {
             Capsule(style: .continuous)
                 .strokeBorder(Color.primary.opacity(0.1), lineWidth: 1)

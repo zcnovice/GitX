@@ -45,4 +45,22 @@ public sealed partial class Repository
     }
 
     public Task<string> PruneTrees() => Git(["worktree", "prune", "--expire=now"], default);
+
+    public static string SuggestWorktreePath(string mainRepoPath, string label)
+    {
+        if (string.IsNullOrWhiteSpace(mainRepoPath)) return "";
+        var cleanRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(mainRepoPath));
+        var parent = Directory.GetParent(cleanRoot)?.FullName;
+        var repoName = Path.GetFileName(cleanRoot);
+        if (string.IsNullOrEmpty(parent) || string.IsNullOrEmpty(repoName)) return "";
+        var invalid = Path.GetInvalidFileNameChars();
+        var chars = label.Trim().Select(ch =>
+            ch is '/' or '\\' or ' ' or ':' or '*' or '?' or '"' or '<' or '>' or '|'
+            || invalid.Contains(ch) ? '-' : ch).ToArray();
+        var slug = new string(chars);
+        while (slug.Contains("--", StringComparison.Ordinal)) slug = slug.Replace("--", "-");
+        slug = slug.Trim('-', '.');
+        if (slug.Length == 0) slug = "worktree";
+        return Path.Combine(parent, $"{repoName}-{slug}");
+    }
 }

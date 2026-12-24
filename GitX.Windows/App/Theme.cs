@@ -1,0 +1,168 @@
+using Microsoft.UI;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Windows.Foundation;
+using Windows.UI;
+
+namespace GitX.Desktop;
+
+internal static class GitXPalette
+{
+    public static readonly (Color Start, Color End)[] AccentPairs =
+    [
+        (Color.FromArgb(255, 0xF0, 0x6A, 0x4E), Color.FromArgb(255, 0xD9, 0x4E, 0x3B)),
+        (Color.FromArgb(255, 0x4A, 0x8E, 0xF7), Color.FromArgb(255, 0x2F, 0x66, 0xE8)),
+        (Color.FromArgb(255, 0xF2, 0x9F, 0x3D), Color.FromArgb(255, 0xDC, 0x6B, 0x28)),
+        (Color.FromArgb(255, 0x39, 0xB8, 0x7A), Color.FromArgb(255, 0x1E, 0x8E, 0x62)),
+        (Color.FromArgb(255, 0x32, 0xB5, 0xAD), Color.FromArgb(255, 0x1C, 0x8B, 0x94)),
+        (Color.FromArgb(255, 0x8A, 0x63, 0xF2), Color.FromArgb(255, 0x62, 0x42, 0xD4)),
+        (Color.FromArgb(255, 0xEC, 0x5B, 0x8E), Color.FromArgb(255, 0xC8, 0x3A, 0x6B)),
+        (Color.FromArgb(255, 0x5B, 0x6D, 0xF2), Color.FromArgb(255, 0x3C, 0x49, 0xC9))
+    ];
+
+    public static readonly Color[] GraphColors =
+    [
+        Color.FromArgb(255, 0x3B, 0x82, 0xF6),
+        Color.FromArgb(255, 0xEC, 0x5B, 0x8E),
+        Color.FromArgb(255, 0x10, 0xB9, 0x81),
+        Color.FromArgb(255, 0xF5, 0x9E, 0x0B),
+        Color.FromArgb(255, 0x8B, 0x5C, 0xF6),
+        Color.FromArgb(255, 0x06, 0xB6, 0xD4),
+        Color.FromArgb(255, 0xEF, 0x44, 0x44),
+        Color.FromArgb(255, 0x63, 0x66, 0xF1)
+    ];
+
+    public static int StableHash(string name)
+    {
+        unchecked
+        {
+            int hash = 17;
+            foreach (char ch in name) hash = hash * 31 + char.ToLowerInvariant(ch);
+            return Math.Abs(hash);
+        }
+    }
+
+    public static (Color Start, Color End) RepoGradientPair(string name) =>
+        AccentPairs[StableHash(name) % AccentPairs.Length];
+
+    public static Color RepoBadgeColor(string name) => RepoGradientPair(name).Start;
+
+    public static LinearGradientBrush RepoGradientBrush(string name)
+    {
+        var (s, e) = RepoGradientPair(name);
+        return MakeGradient(s, e);
+    }
+
+    public static LinearGradientBrush HeroGradient(bool isStats) => isStats
+        ? MakeGradient(Color.FromArgb(255, 0x28, 0xB8, 0x7E), Color.FromArgb(255, 0x15, 0x80, 0x58))
+        : MakeGradient(Color.FromArgb(255, 0xF2, 0x9F, 0x3D), Color.FromArgb(255, 0xD9, 0x6B, 0x27));
+
+    public static LinearGradientBrush MakeGradient(Color start, Color end) => new()
+    {
+        StartPoint = new Point(0, 0),
+        EndPoint = new Point(1, 1),
+        GradientStops =
+        {
+            new GradientStop { Color = start, Offset = 0 },
+            new GradientStop { Color = end, Offset = 1 }
+        }
+    };
+
+    public static SolidColorBrush HeatmapBrush(int level, bool dark)
+    {
+        var color = dark
+            ? level switch
+            {
+                <= 0 => Color.FromArgb(20, 255, 255, 255),
+                1 => Color.FromArgb(255, 0x1F, 0x5E, 0x48),
+                2 => Color.FromArgb(255, 0x26, 0x85, 0x62),
+                3 => Color.FromArgb(255, 0x33, 0xB0, 0x7F),
+                _ => Color.FromArgb(255, 0x4E, 0xD8, 0xA0)
+            }
+            : level switch
+            {
+                <= 0 => Color.FromArgb(14, 0, 0, 0),
+                1 => Color.FromArgb(255, 0xBC, 0xEA, 0xD5),
+                2 => Color.FromArgb(255, 0x73, 0xD2, 0xA9),
+                3 => Color.FromArgb(255, 0x2E, 0xB1, 0x7C),
+                _ => Color.FromArgb(255, 0x14, 0x7A, 0x53)
+            };
+        return new SolidColorBrush(color);
+    }
+
+    public static Color ChangeColor(char code, bool dark) => code switch
+    {
+        'M' => dark ? Color.FromArgb(255, 0x60, 0xA5, 0xFA) : Color.FromArgb(255, 0x25, 0x63, 0xEB),
+        'A' or '?' => dark ? Color.FromArgb(255, 0x34, 0xD3, 0x99) : Color.FromArgb(255, 0x05, 0x96, 0x69),
+        'D' => dark ? Color.FromArgb(255, 0x9C, 0xA3, 0xAF) : Color.FromArgb(255, 0x6B, 0x72, 0x80),
+        'R' or 'C' => dark ? Color.FromArgb(255, 0x2D, 0xD4, 0xBF) : Color.FromArgb(255, 0x0D, 0x94, 0x88),
+        'U' => Color.FromArgb(255, 0xEF, 0x44, 0x44),
+        _ => dark ? Color.FromArgb(255, 0x9C, 0xA3, 0xAF) : Color.FromArgb(255, 0x4B, 0x55, 0x63)
+    };
+
+    public static SolidColorBrush ChangeBrush(char code, bool dark) => new(ChangeColor(code, dark));
+
+    public static SolidColorBrush ChangeSoftBrush(char code, bool dark)
+    {
+        var c = ChangeColor(code, dark);
+        return new SolidColorBrush(Color.FromArgb(dark ? (byte)42 : (byte)28, c.R, c.G, c.B));
+    }
+
+    public static SolidColorBrush AccentBrush(bool dark) =>
+        new(dark ? Color.FromArgb(255, 0x4A, 0x8E, 0xF7) : Color.FromArgb(255, 0x3B, 0x82, 0xF6));
+
+    public static SolidColorBrush AccentSoftBrush(bool dark) =>
+        new(dark ? Color.FromArgb(46, 0x4A, 0x8E, 0xF7) : Color.FromArgb(28, 0x3B, 0x82, 0xF6));
+
+    public static SolidColorBrush CardBrush(bool dark) =>
+        new(dark ? Color.FromArgb(240, 0x16, 0x1A, 0x24) : Color.FromArgb(242, 0xFF, 0xFF, 0xFF));
+
+    public static SolidColorBrush PillBrush(bool dark) =>
+        new(dark ? Color.FromArgb(255, 0x1D, 0x22, 0x30) : Color.FromArgb(255, 0xEF, 0xF2, 0xF8));
+
+    public static SolidColorBrush BorderBrush(bool dark) =>
+        new(dark ? Color.FromArgb(30, 255, 255, 255) : Color.FromArgb(18, 0, 0, 0));
+
+    public static SolidColorBrush TextPrimary(bool dark) =>
+        new(dark ? Color.FromArgb(255, 0xF3, 0xF4, 0xF6) : Color.FromArgb(255, 0x18, 0x1C, 0x26));
+
+    public static SolidColorBrush TextSecondary(bool dark) =>
+        new(dark ? Color.FromArgb(255, 0x9C, 0xA3, 0xAF) : Color.FromArgb(255, 0x6B, 0x72, 0x80));
+
+    public static Border CreateRepoAvatar(string name, double size = 28)
+    {
+        var initial = string.IsNullOrWhiteSpace(name) ? "G" : name.Trim()[..1].ToUpperInvariant();
+        return new Border
+        {
+            Width = size,
+            Height = size,
+            CornerRadius = new CornerRadius(Math.Max(5, size * 0.25)),
+            Background = RepoGradientBrush(name),
+            Child = new TextBlock
+            {
+                Text = initial,
+                Foreground = new SolidColorBrush(Colors.White),
+                FontWeight = Microsoft.UI.Text.FontWeights.Bold,
+                FontSize = Math.Max(11, size * 0.48),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            }
+        };
+    }
+
+    public static Border CreatePillBadge(string text, Color fg, Color bg, double fontSize = 11) => new()
+    {
+        Background = new SolidColorBrush(bg),
+        CornerRadius = new CornerRadius(10),
+        Padding = new Thickness(7, 2, 7, 2),
+        VerticalAlignment = VerticalAlignment.Center,
+        Child = new TextBlock
+        {
+            Text = text,
+            Foreground = new SolidColorBrush(fg),
+            FontSize = fontSize,
+            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold
+        }
+    };
+}

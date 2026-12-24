@@ -17,20 +17,31 @@ public sealed partial class MainWindow
         var provider = Choices(T("服务", "Provider"), ["Ollama", "OpenAI", "DeepSeek", T("自定义", "Custom")], index < 0 ? 3 : index);
         var endpoint = new TextBox { Header = "URL", Text = saved.Endpoint };
         var model = new TextBox { Header = T("模型", "Model"), Text = saved.Model };
-        var key = new PasswordBox { Header = T("API 密钥（仅本次使用）", "API key (one request only)") };
+        var key = new PasswordBox { Header = T("API 密钥（可在设置中保存）", "API key (saved in Settings)"), Password = saved.ApiKey };
         var prompt = new TextBox { Header = T("提示词", "Prompt"), Text = saved.Prompt, AcceptsReturn = true, TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap };
+        static string HostOf(string url) =>
+            Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri) ? uri.Host : url.Trim();
+        var currentHost = HostOf(saved.Endpoint);
         provider.SelectionChanged += (_, _) =>
         {
             if (provider.SelectedIndex < 0) return;
             endpoint.Text = endpoints[provider.SelectedIndex];
             model.Text = models[provider.SelectedIndex];
         };
-        endpoint.TextChanged += (_, _) => key.Password = "";
+        endpoint.TextChanged += (_, _) =>
+        {
+            var nextHost = HostOf(endpoint.Text);
+            if (!string.Equals(currentHost, nextHost, StringComparison.OrdinalIgnoreCase))
+            {
+                key.Password = "";
+                currentHost = nextHost;
+            }
+        };
         string[] lists = ["", .. ActiveProject.Lists];
         var scope = Choices(T("范围", "Scope"), [T("仅已暂存", "Staged only"), .. lists.Select(ListName)]);
         if (!await Ask(T("生成提交说明", "Generate commit message"), Form(scope, provider, endpoint, model, key, prompt),
             T("预览发送内容", "Review request"))) return;
-        var settings = new Assistant { Endpoint = endpoint.Text.Trim(), Model = model.Text.Trim(), Prompt = prompt.Text };
+        var settings = new Assistant { Endpoint = endpoint.Text.Trim(), Model = model.Text.Trim(), ApiKey = key.Password, Prompt = prompt.Text };
         var destination = settings.Destination();
         var list = scope.SelectedIndex == 0 ? null : lists[scope.SelectedIndex - 1];
         var diff = await repo!.AssistantDiff(ActiveProject, list, lifetime.Token);

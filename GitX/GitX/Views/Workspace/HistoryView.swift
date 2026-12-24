@@ -4,7 +4,6 @@ struct HistoryView: View {
     @Bindable var model: RepositoryWorkspaceModel
     @Environment(\.colorScheme) private var scheme
     @Environment(\.appLanguage) private var lang
-    @State private var resetTarget: (hash: String, mode: String, label: String)?
     @State private var confirmDialog: GlassConfirmDialogData?
     @State private var hoveredInlineDropListId: UUID?
     @State private var hoveredInlineDropUnversioned = false
@@ -205,24 +204,6 @@ struct HistoryView: View {
             }
             .frame(width: historyWidth, height: max(1, historyGeo.size.height), alignment: .topLeading)
         }
-        .confirmationDialog(
-            lang.t("确认执行 \(resetTarget?.label ?? "")？", "Confirm \(resetTarget?.label ?? "")?"),
-            isPresented: Binding(
-                get: { resetTarget != nil },
-                set: { if !$0 { resetTarget = nil } }
-            ),
-            titleVisibility: .visible
-        ) {
-            Button(lang.t("确认重置", "Confirm Reset"), role: resetTarget?.mode == "--hard" ? .destructive : .none) {
-                if let target = resetTarget {
-                    Task { await model.resetToCommit(target.hash, mode: target.mode) }
-                }
-                resetTarget = nil
-            }
-            Button(lang.t("取消", "Cancel"), role: .cancel) { resetTarget = nil }
-        } message: {
-            Text(resetTarget?.mode == "--hard" ? lang.t("Hard Reset 会丢弃工作区与暂存区中的所有未提交改动！", "Hard reset discards all uncommitted changes in the working tree and index!") : lang.t("将当前分支指针移动到目标提交。", "Move the current branch pointer to the target commit."))
-        }
         .task {
             await model.loadHistoryIfNeeded()
         }
@@ -374,23 +355,23 @@ struct HistoryView: View {
                 model.selectCommit(row.commit)
             }
         }
-        .contextMenu {
-            Button(lang.t("复制 Commit Hash", "Copy Commit Hash")) {
+        .glassActions {
+            Button(lang.t("复制 Commit Hash", "Copy Commit Hash"), systemImage: "number") {
                 model.copyToClipboard(row.commit.hash, label: lang.t("已复制 \(row.commit.shortHash)", "Copied \(row.commit.shortHash)"))
             }
-            Button(lang.t("复制提交信息", "Copy Commit Message")) {
+            Button(lang.t("复制提交信息", "Copy Commit Message"), systemImage: "doc.on.doc") {
                 model.copyToClipboard(row.commit.subject, label: lang.t("已复制提交说明", "Copied commit message"))
             }
             Divider()
-            Menu(lang.t("版本对比", "Compare")) {
-                Button(lang.t("与当前分支 (HEAD) 对比", "Compare with HEAD")) {
+            GlassSubmenu(lang.t("版本对比", "Compare"), icon: "arrow.triangle.branch") {
+                Button(lang.t("与当前分支 (HEAD) 对比", "Compare with HEAD"), systemImage: "arrow.left.arrow.right") {
                     model.openCompare(
                         base: .commit(row.commit),
                         target: .head(branchName: model.statusSummary.currentBranch),
                         mode: .twoDot
                     )
                 }
-                Button(lang.t("与当前工作区对比", "Compare with Working Tree")) {
+                Button(lang.t("与当前工作区对比", "Compare with Working Tree"), systemImage: "rectangle.split.2x1") {
                     model.openCompare(
                         base: .commit(row.commit),
                         target: .workingTree(),
@@ -398,51 +379,65 @@ struct HistoryView: View {
                     )
                 }
                 Divider()
-                Button(lang.t("设为对比基准 (Base)", "Pin as Compare Base")) {
+                Button(lang.t("设为对比基准 (Base)", "Pin as Compare Base"), systemImage: "pin") {
                     model.pinCompareBase(.commit(row.commit))
                 }
                 if let pinned = model.pinnedCompareBase, pinned.ref != row.commit.hash {
-                    Button(lang.t("与基准「\(pinned.displayName)」对比", "Compare with \"\(pinned.displayName)\"")) {
+                    Button(lang.t("与基准「\(pinned.displayName)」对比", "Compare with \"\(pinned.displayName)\""), systemImage: "arrow.left.arrow.right") {
                         model.compareAgainstPinnedBase(.commit(row.commit), mode: .twoDot)
                     }
                 }
             }
             Divider()
-            Button(lang.t("从此提交创建分支...", "Create Branch from Commit...")) {
+            Button(lang.t("从此提交创建分支...", "Create Branch from Commit..."), systemImage: "arrow.triangle.branch") {
                 model.branchStartPoint = row.commit.hash
                 model.showCreateBranchSheet = true
             }
-            Button(lang.t("从此提交创建标签...", "Create Tag from Commit...")) {
+            Button(lang.t("从此提交创建标签...", "Create Tag from Commit..."), systemImage: "tag") {
                 model.tagTargetHash = row.commit.hash
                 model.showCreateTagSheet = true
             }
-            Button(lang.t("基于此提交新建工作树...", "New Worktree from Commit...")) {
+            Button(lang.t("基于此提交新建工作树...", "New Worktree from Commit..."), systemImage: "plus.rectangle.on.rectangle") {
                 model.worktreePresetBranch = nil
                 model.worktreeStartPoint = row.commit.hash
                 model.showCreateWorktreeSheet = true
             }
             Divider()
-            Button(lang.t("检出此提交 (Detached HEAD)", "Checkout Commit (Detached HEAD)")) {
+            Button(lang.t("检出此提交 (Detached HEAD)", "Checkout Commit (Detached HEAD)"), systemImage: "arrow.down.to.line") {
                 Task { await model.checkoutBranch(row.commit.hash) }
             }
-            Button(lang.t("Cherry-pick 到当前分支", "Cherry-pick to Current Branch")) {
+            Button(lang.t("Cherry-pick 到当前分支", "Cherry-pick to Current Branch"), systemImage: "arrowshape.turn.up.right") {
                 Task { await model.cherryPick(row.commit.hash) }
             }
-            Button(lang.t("Revert 此提交", "Revert Commit")) {
+            Button(lang.t("Revert 此提交", "Revert Commit"), systemImage: "arrow.uturn.backward") {
                 Task { await model.revertCommit(row.commit.hash) }
             }
             Divider()
-            Menu(lang.t("重置当前分支到此提交 (Reset)", "Reset Current Branch to Commit")) {
-                Button(lang.t("Soft (保留暂存区和工作区)", "Soft (keep index and working tree)")) {
-                    resetTarget = (row.commit.hash, "--soft", "Reset --soft")
+            GlassSubmenu(lang.t("重置当前分支到此提交 (Reset)", "Reset Current Branch to Commit"), icon: "arrow.uturn.backward") {
+                Button(lang.t("Soft (保留暂存区和工作区)", "Soft (keep index and working tree)"), systemImage: "square.3.layers.3d") {
+                    confirmReset(hash: row.commit.hash, mode: "--soft")
                 }
-                Button(lang.t("Mixed (保留工作区)", "Mixed (keep working tree)")) {
-                    resetTarget = (row.commit.hash, "--mixed", "Reset --mixed")
+                Button(lang.t("Mixed (保留工作区)", "Mixed (keep working tree)"), systemImage: "square.2.layers.3d") {
+                    confirmReset(hash: row.commit.hash, mode: "--mixed")
                 }
-                Button(lang.t("Hard (丢弃所有未提交改动)", "Hard (discard all uncommitted changes)"), role: .destructive) {
-                    resetTarget = (row.commit.hash, "--hard", "Reset --hard")
+                Button(lang.t("Hard (丢弃所有未提交改动)", "Hard (discard all uncommitted changes)"), systemImage: "exclamationmark.triangle", role: .destructive) {
+                    confirmReset(hash: row.commit.hash, mode: "--hard")
                 }
             }
+        }
+    }
+
+    private func confirmReset(hash: String, mode: String) {
+        let hard = mode == "--hard"
+        confirmDialog = GlassConfirmDialogData(
+            title: lang.t("确认执行 Reset \(mode)？", "Confirm Reset \(mode)?"),
+            subtitle: String(hash.prefix(12)),
+            message: hard
+                ? lang.t("Hard Reset 会丢弃工作区与暂存区中的所有未提交改动！", "Hard reset discards all uncommitted changes in the working tree and index!")
+                : lang.t("将当前分支指针移动到目标提交。", "Move the current branch pointer to the target commit."),
+            confirmTitle: lang.t("确认重置", "Confirm Reset"), isDestructive: hard
+        ) {
+            Task { await model.resetToCommit(hash, mode: mode) }
         }
     }
 
@@ -653,31 +648,31 @@ struct HistoryView: View {
                                     .onTapGesture {
                                         model.selectCommitFile(file.path)
                                     }
-                                    .contextMenu {
+                                    .glassActions {
                                         let targetPathForHistory = file.status == "D" ? (file.oldPath ?? file.path) : file.path
-                                        Button(lang.t("查看文件历史", "View File History")) {
+                                        Button(lang.t("查看文件历史", "View File History"), systemImage: "clock.arrow.circlepath") {
                                             model.openFileHistory(path: targetPathForHistory, revision: commit.hash)
                                         }
                                         if file.status != "D" {
-                                            Button(lang.t("查看逐行追溯 (Blame)", "View Blame")) {
+                                            Button(lang.t("查看逐行追溯 (Blame)", "View Blame"), systemImage: "text.alignleft") {
                                                 model.openFileBlame(path: file.path, revision: commit.hash)
                                             }
-                                            Button(lang.t("在完整文件树中查看", "Reveal in File Tree")) {
+                                            Button(lang.t("在完整文件树中查看", "Reveal in File Tree"), systemImage: "list.bullet.indent") {
                                                 model.revealFileInCommitTree(file.path)
                                             }
                                             Divider()
-                                            Button(lang.t("导出此版本...", "Export This Version...")) {
+                                            Button(lang.t("导出此版本...", "Export This Version..."), systemImage: "square.and.arrow.up") {
                                                 Task { await model.exportHistoricalFile(revision: commit.hash, filePath: file.path) }
                                             }
-                                            Button(lang.t("恢复到此版本...", "Restore to This Version...")) {
+                                            Button(lang.t("恢复到此版本...", "Restore to This Version..."), systemImage: "arrow.counterclockwise") {
                                                 requestRestoreHistoricalFile(commit: commit, filePath: file.path)
                                             }
                                         }
                                         Divider()
-                                        Button(lang.t("在 Finder 中显示", "Reveal in Finder")) {
+                                        Button(lang.t("在 Finder 中显示", "Reveal in Finder"), systemImage: "folder") {
                                             model.revealRelativePathInFinder(file.path)
                                         }
-                                        Button(lang.t("复制相对路径", "Copy Relative Path")) {
+                                        Button(lang.t("复制相对路径", "Copy Relative Path"), systemImage: "link") {
                                             model.copyToClipboard(file.path, label: lang.t("已复制路径", "Copied path"))
                                         }
                                     }
@@ -935,11 +930,7 @@ struct HistoryView: View {
                     .font(.system(size: 12))
                     .padding(.horizontal, 10)
                     .frame(height: 30)
-                    .background(GitXTheme.subtleFill(scheme: scheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .strokeBorder(GitXTheme.cardBorder(scheme: scheme), lineWidth: 1)
-                    }
+                    .glassFieldSurface(cornerRadius: 8)
                     .onSubmit {
                         if model.canCommit {
                             Task { await model.submitCommit() }
@@ -1036,7 +1027,7 @@ struct HistoryView: View {
 
                 Spacer(minLength: 4)
 
-                Menu {
+                GlassDropdown {
                     if !list.isActive {
                         Button {
                             model.setActiveChangeList(id: list.id)
@@ -1085,8 +1076,6 @@ struct HistoryView: View {
                         .background(GitXTheme.subtleFill(scheme: scheme), in: Circle())
                         .contentShape(Circle())
                 }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
                 .fixedSize()
             }
             .padding(.horizontal, 6)
@@ -1226,13 +1215,13 @@ struct HistoryView: View {
             model.selectFile(file, staged: false)
         }
         .draggable(file.path)
-        .contextMenu {
+        .glassActions {
             if !list.isExcludedFromCommit {
                 Button(isChecked ? lang.t("取消勾选提交", "Exclude from Commit") : lang.t("勾选加入提交", "Include in Commit")) {
                     model.toggleFileCommitSelection(file.path, in: list)
                 }
             }
-            Menu(lang.t("移动到变更列表", "Move to Changelist")) {
+            GlassSubmenu(lang.t("移动到变更列表", "Move to Changelist"), icon: "folder") {
                 ForEach(otherLists) { target in
                     Button {
                         model.moveFiles([file.path], to: target.id)
@@ -1461,14 +1450,14 @@ struct HistoryView: View {
                 model.toggleTreeDirectoryCollapsed(row.collapseKey)
             }
         }
-        .contextMenu {
+        .glassActions {
             if showCheckbox && !isProtected {
                 Button(dirCheckState == .all ? lang.t("取消勾选此目录", "Uncheck Directory") : lang.t("勾选此目录下全部文件", "Check Directory")) {
                     model.toggleFilesCommitSelection(row.descendantFilePaths, isProtected: isProtected)
                 }
             }
             if model.changesViewMode == .changelists {
-                Menu(lang.t("将此目录 \(row.descendantFilePaths.count) 个文件移动到", "Move \(row.descendantFilePaths.count) File(s) to")) {
+                GlassSubmenu(lang.t("将此目录 \(row.descendantFilePaths.count) 个文件移动到", "Move \(row.descendantFilePaths.count) File(s) to"), icon: "folder") {
                     ForEach(otherLists) { target in
                         Button {
                             model.moveFiles(row.descendantFilePaths, to: target.id)
@@ -1543,7 +1532,7 @@ struct HistoryView: View {
             model.selectFile(file, staged: false)
         }
         .draggable(file.path)
-        .contextMenu {
+        .glassActions {
             Button(isChecked ? lang.t("取消勾选提交", "Exclude from Commit") : lang.t("勾选加入提交", "Include in Commit")) {
                 model.toggleUnversionedFileSelection(file.path)
             }
@@ -1552,7 +1541,7 @@ struct HistoryView: View {
             } label: {
                 Label(lang.t("加入版本控制并移入「更改」", "Add to Version Control (Move to Changes)"), systemImage: "plus.circle")
             }
-            Menu(lang.t("移动到变更列表", "Move to Changelist")) {
+            GlassSubmenu(lang.t("移动到变更列表", "Move to Changelist"), icon: "folder") {
                 ForEach(model.changeListState.lists.filter { !$0.isDefault }) { target in
                     Button {
                         model.moveFiles([file.path], to: target.id)
@@ -1645,7 +1634,7 @@ struct HistoryView: View {
         .onTapGesture {
             model.selectFile(file, staged: staged)
         }
-        .contextMenu {
+        .glassActions {
             if !file.isUntracked {
                 Button {
                     model.openFileHistory(path: file.path)
@@ -1691,11 +1680,7 @@ struct HistoryView: View {
                 }
                 .padding(.horizontal, 8)
                 .frame(height: 26)
-                .background(GitXTheme.subtleFill(scheme: scheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .strokeBorder(GitXTheme.cardBorder(scheme: scheme), lineWidth: 1)
-                }
+                .glassFieldSurface(cornerRadius: 8)
 
                 GlassCircleIconButton(
                     symbol: "arrow.up.left.and.arrow.down.right",
@@ -1788,22 +1773,22 @@ struct HistoryView: View {
                                 .onTapGesture {
                                     model.selectCommitTreeEntry(entry)
                                 }
-                                .contextMenu {
-                                    Button(lang.t("查看文件历史", "View File History")) {
+                                .glassActions {
+                                    Button(lang.t("查看文件历史", "View File History"), systemImage: "clock.arrow.circlepath") {
                                         model.openFileHistory(path: entry.path, revision: commit.hash)
                                     }
-                                    Button(lang.t("查看逐行追溯 (Blame)", "View Blame")) {
+                                    Button(lang.t("查看逐行追溯 (Blame)", "View Blame"), systemImage: "text.alignleft") {
                                         model.openFileBlame(path: entry.path, revision: commit.hash)
                                     }
                                     Divider()
-                                    Button(lang.t("导出到本地...", "Export...")) {
+                                    Button(lang.t("导出到本地...", "Export..."), systemImage: "square.and.arrow.up") {
                                         Task { await model.exportHistoricalFile(revision: commit.hash, filePath: entry.path) }
                                     }
-                                    Button(lang.t("恢复到此版本...", "Restore to This Version...")) {
+                                    Button(lang.t("恢复到此版本...", "Restore to This Version..."), systemImage: "arrow.counterclockwise") {
                                         requestRestoreHistoricalFile(commit: commit, filePath: entry.path)
                                     }
                                     Divider()
-                                    Button(lang.t("复制相对路径", "Copy Relative Path")) {
+                                    Button(lang.t("复制相对路径", "Copy Relative Path"), systemImage: "link") {
                                         model.copyToClipboard(entry.path, label: lang.t("已复制路径", "Copied path"))
                                     }
                                 }
@@ -2041,11 +2026,7 @@ struct HistoryView: View {
             }
             .padding(.horizontal, 8)
             .frame(height: 26)
-            .background(GitXTheme.subtleFill(scheme: scheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(GitXTheme.cardBorder(scheme: scheme), lineWidth: 1)
-            }
+            .glassFieldSurface(cornerRadius: 8)
 
             Divider()
 
@@ -2106,17 +2087,17 @@ struct HistoryView: View {
                             .onTapGesture {
                                 model.selectInlineCompareFile(file)
                             }
-                            .contextMenu {
-                                Button(lang.t("查看文件历史", "View File History")) {
+                            .glassActions {
+                                Button(lang.t("查看文件历史", "View File History"), systemImage: "clock.arrow.circlepath") {
                                     model.openFileHistory(path: file.path, revision: target.hash)
                                 }
                                 if file.status != "D" {
-                                    Button(lang.t("查看逐行追溯 (Blame)", "View Blame")) {
+                                    Button(lang.t("查看逐行追溯 (Blame)", "View Blame"), systemImage: "text.alignleft") {
                                         model.openFileBlame(path: file.path, revision: target.hash)
                                     }
                                 }
                                 Divider()
-                                Button(lang.t("复制相对路径", "Copy Relative Path")) {
+                                Button(lang.t("复制相对路径", "Copy Relative Path"), systemImage: "link") {
                                     model.copyToClipboard(file.path, label: lang.t("已复制路径", "Copied path"))
                                 }
                             }

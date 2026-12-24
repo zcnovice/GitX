@@ -1,4 +1,5 @@
 using GitX.Client;
+using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -8,63 +9,204 @@ namespace GitX.Desktop;
 
 public sealed partial class MainWindow
 {
-    private void StatisticsMenu()
-    {
-        var menu = Menu(T("统计", "Activity"));
-        if (repo != null) Entry(menu, T("当前仓库", "Current repository"), () => Dashboard(false));
-        Entry(menu, T("全部仓库", "All repositories"), () => Dashboard(true));
-    }
+    private void StatisticsMenu() { }
 
     private async Task Dashboard(bool all)
     {
-        var roots = all ? State.Projects.Select(p => p.Root).ToArray() : [repo!.Root];
+        if (all) SetTopMode("stats");
+        else if (repo != null) { SetTopMode("workspace"); SetWorkspaceTab("stats"); }
+        await Task.CompletedTask;
+    }
+
+    private async Task LoadStatsInto(StackPanel host, bool all)
+    {
+        host.Children.Clear();
+        var dark = IsDark;
+        var roots = all ? State.Projects.Select(p => p.Root).ToArray() : (repo != null ? [repo.Root] : []);
         var stats = await Repository.Statistics(roots, lifetime.Token);
         var streak = stats.Streaks();
         var total = stats.Days.Values.Sum();
-        var content = Form(Note(T($"近 53 周   ·   {stats.Projects} 个仓库   ·   {total} 次提交",
-            $"53 weeks   ·   {stats.Projects} repositories   ·   {total} commits")));
-        var grid = new Canvas { Width = 424, Height = 56 };
+        var activeDays = stats.Days.Count(p => p.Value > 0);
+        var last7 = Enumerable.Range(0, 7).Sum(i => stats.Days.GetValueOrDefault(stats.Today.AddDays(-i)));
+        var todayCount = stats.Days.GetValueOrDefault(stats.Today);
+
+        var hero = new Border
+        {
+            Background = GitXPalette.HeroGradient(true),
+            CornerRadius = new CornerRadius(16),
+            Padding = new Thickness(22, 18, 22, 18)
+        };
+        var heroStack = new StackPanel { Spacing = 14 };
+        var head = new Grid();
+        head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var titleSt = new StackPanel { Spacing = 4 };
+        titleSt.Children.Add(new TextBlock
+        {
+            Text = all ? T("全局提交统计", "Global Activity") : T($"{ActiveProject.Name} · 仓库统计", $"{ActiveProject.Name} · Activity"),
+            FontSize = 22, FontWeight = Microsoft.UI.Text.FontWeights.Bold, Foreground = new SolidColorBrush(Colors.White)
+        });
+        titleSt.Children.Add(new TextBlock
+        {
+            Text = T($"汇总近 53 周 · {stats.Projects} 个仓库的提交活动与贡献分布", $"53-week commit activity across {stats.Projects} repositories"),
+            FontSize = 12.5, Foreground = new SolidColorBrush(Color.FromArgb(220, 255, 255, 255))
+        });
+        head.Children.Add(titleSt);
+        var refreshBtn = new Button
+        {
+            Content = T("↻ 刷新数据", "↻ Refresh"), CornerRadius = new CornerRadius(9),
+            Padding = new Thickness(12, 6, 12, 6), FontSize = 12,
+            Foreground = new SolidColorBrush(Colors.White),
+            Background = new SolidColorBrush(Color.FromArgb(48, 255, 255, 255)),
+            BorderBrush = new SolidColorBrush(Color.FromArgb(80, 255, 255, 255)),
+            BorderThickness = new Thickness(1), VerticalAlignment = VerticalAlignment.Center
+        };
+        refreshBtn.Click += async (_, _) => await Execute(() => LoadStatsInto(host, all));
+        Grid.SetColumn(refreshBtn, 1);
+        head.Children.Add(refreshBtn);
+        heroStack.Children.Add(head);
+
+        var kpis = new Grid { ColumnSpacing = 12 };
+        for (int i = 0; i < 4; i++) kpis.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        Border StatBox(int col, string label, string value, string hint)
+        {
+            var box = new Border
+            {
+                Background = new SolidColorBrush(Color.FromArgb(42, 255, 255, 255)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(55, 255, 255, 255)),
+                BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12),
+                Padding = new Thickness(14, 10, 14, 10)
+            };
+            var st = new StackPanel { Spacing = 2 };
+            st.Children.Add(new TextBlock { Text = label, FontSize = 11.5, Foreground = new SolidColorBrush(Color.FromArgb(225, 255, 255, 255)) });
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            row.Children.Add(new TextBlock { Text = value, FontSize = 24, FontWeight = Microsoft.UI.Text.FontWeights.Bold, Foreground = new SolidColorBrush(Colors.White) });
+            row.Children.Add(new TextBlock { Text = hint, FontSize = 11, Foreground = new SolidColorBrush(Color.FromArgb(215, 255, 255, 255)), VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 4) });
+            st.Children.Add(row);
+            box.Child = st;
+            Grid.SetColumn(box, col);
+            return box;
+        }
+        kpis.Children.Add(StatBox(0, T("近一年总提交", "Total commits"), total.ToString(), T($"活跃 {activeDays} 天", $"{activeDays} active days")));
+        kpis.Children.Add(StatBox(1, T("当前连续提交", "Current streak"), streak.Current.ToString(), T("天", "days")));
+        kpis.Children.Add(StatBox(2, T("最长连续提交", "Best streak"), streak.Longest.ToString(), T("天", "days")));
+        kpis.Children.Add(StatBox(3, T("近 7 天 / 今日", "Last 7d / Today"), last7.ToString(), T($"今日 +{todayCount}", $"Today +{todayCount}")));
+        heroStack.Children.Add(kpis);
+        hero.Child = heroStack;
+        host.Children.Add(hero);
+
+        var heatCard = new Border
+        {
+            Background = GitXPalette.CardBrush(dark), BorderBrush = GitXPalette.BorderBrush(dark),
+            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14), Padding = new Thickness(18, 16, 18, 16)
+        };
+        var heatStack = new StackPanel { Spacing = 12 };
+        heatStack.Children.Add(new TextBlock
+        {
+            Text = T("年度提交热力图 (53 周)", "Yearly Commit Heatmap (53 Weeks)"),
+            FontSize = 15, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = GitXPalette.TextPrimary(dark)
+        });
+        var grid = new Canvas { Width = 53 * 13, Height = 7 * 13 };
         int peak = Math.Max(1, stats.Days.Values.DefaultIfEmpty(0).Max());
         for (int i = 0; i < 371; i++)
         {
             var date = stats.Start.AddDays(i);
             if (date > stats.Today) break;
             int count = stats.Days.GetValueOrDefault(date);
-            byte alpha = count == 0 ? (byte)26 : (byte)(78 + 177 * Math.Sqrt((double)count / peak));
-            var square = new Border { Width = 7, Height = 7, CornerRadius = new CornerRadius(1.5),
-                Background = new SolidColorBrush(Color.FromArgb(alpha, 24, 174, 116)) };
-            ToolTipService.SetToolTip(square, $"{date:yyyy-MM-dd}   ·   {count}");
-            Canvas.SetLeft(square, i / 7 * 8);
-            Canvas.SetTop(square, i % 7 * 8);
-            grid.Children.Add(square);
+            int level = count == 0 ? 0 : Math.Clamp((int)Math.Ceiling(4.0 * Math.Sqrt((double)count / peak)), 1, 4);
+            var sq = new Border
+            {
+                Width = 10, Height = 10, CornerRadius = new CornerRadius(2.5),
+                Background = GitXPalette.HeatmapBrush(level, dark)
+            };
+            ToolTipService.SetToolTip(sq, $"{date:yyyy-MM-dd}  ·  {count} " + T("次提交", "commits"));
+            Canvas.SetLeft(sq, i / 7 * 13);
+            Canvas.SetTop(sq, i % 7 * 13);
+            grid.Children.Add(sq);
         }
-        content.Children.Add(new Viewbox { Child = grid, StretchDirection = StretchDirection.DownOnly });
-        content.Children.Add(Note(T($"连续 {streak.Current} 天   ·   最长 {streak.Longest} 天",
-            $"Current streak {streak.Current} days   ·   Best {streak.Longest} days")));
-        var trend = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5 };
+        heatStack.Children.Add(new Viewbox { Child = grid, StretchDirection = StretchDirection.DownOnly, HorizontalAlignment = HorizontalAlignment.Left });
+        heatCard.Child = heatStack;
+        host.Children.Add(heatCard);
+
+        var bottom = new Grid { ColumnSpacing = 12 };
+        bottom.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        bottom.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+        var trendCard = new Border
+        {
+            Background = GitXPalette.CardBrush(dark), BorderBrush = GitXPalette.BorderBrush(dark),
+            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14), Padding = new Thickness(18, 16, 18, 16)
+        };
+        var trendStack = new StackPanel { Spacing = 12 };
+        trendStack.Children.Add(new TextBlock
+        {
+            Text = T("近 12 周提交趋势", "Last 12 Weeks"),
+            FontSize = 15, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = GitXPalette.TextPrimary(dark)
+        });
         int[] weeks = stats.Weeks[^12..];
+        int maxW = Math.Max(1, weeks.Max());
+        var bars = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Height = 120, VerticalAlignment = VerticalAlignment.Bottom };
         for (int i = 0; i < weeks.Length; i++)
         {
-            var bar = new Border { Width = 22, Height = 2 + 52.0 * weeks[i] / Math.Max(1, weeks.Max()),
-                VerticalAlignment = VerticalAlignment.Bottom, CornerRadius = new CornerRadius(3),
-                Background = new SolidColorBrush(Color.FromArgb(200, 75, 142, 227)) };
-            ToolTipService.SetToolTip(bar, $"{stats.Start.AddDays((41 + i) * 7):yyyy-MM-dd}   ·   {weeks[i]}");
-            trend.Children.Add(bar);
+            var bar = new Border
+            {
+                Width = 22, Height = Math.Max(4, 108.0 * weeks[i] / maxW),
+                VerticalAlignment = VerticalAlignment.Bottom, CornerRadius = new CornerRadius(4),
+                Background = GitXPalette.HeatmapBrush(weeks[i] == 0 ? 0 : 3, dark)
+            };
+            ToolTipService.SetToolTip(bar, $"{stats.Start.AddDays((41 + i) * 7):MM/dd}  ·  {weeks[i]}");
+            bars.Children.Add(bar);
         }
-        content.Children.Add(Note(T("近 12 周", "Last 12 weeks")));
-        content.Children.Add(trend);
-        void Ranking(string heading, Dictionary<string, int> counts)
+        trendStack.Children.Add(bars);
+        trendCard.Child = trendStack;
+        bottom.Children.Add(trendCard);
+
+        var rankCard = new Border
         {
-            content.Children.Add(new TextBlock { Text = heading, FontSize = 17 });
-            content.Children.Add(Note(string.Join("\n", counts.OrderByDescending(p => p.Value).Take(8).Select(p => $"{p.Value}    {p.Key}"))));
+            Background = GitXPalette.CardBrush(dark), BorderBrush = GitXPalette.BorderBrush(dark),
+            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14), Padding = new Thickness(18, 16, 18, 16)
+        };
+        var rankStack = new StackPanel { Spacing = 10 };
+        void AddRanking(string title, Dictionary<string, int> dict)
+        {
+            rankStack.Children.Add(new TextBlock
+            {
+                Text = title, FontSize = 14, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                Foreground = GitXPalette.TextPrimary(dark)
+            });
+            var top = dict.OrderByDescending(p => p.Value).Take(5).ToArray();
+            int maxVal = Math.Max(1, top.FirstOrDefault().Value);
+            foreach (var (name, count) in top)
+            {
+                var item = new StackPanel { Spacing = 3 };
+                var line = new Grid();
+                line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                line.Children.Add(new TextBlock { Text = name, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis, Foreground = GitXPalette.TextPrimary(dark) });
+                var cnt = new TextBlock { Text = count.ToString(), FontSize = 11.5, Foreground = GitXPalette.TextSecondary(dark) };
+                Grid.SetColumn(cnt, 1);
+                line.Children.Add(cnt);
+                item.Children.Add(line);
+                item.Children.Add(new Border
+                {
+                    Height = 6, CornerRadius = new CornerRadius(3), HorizontalAlignment = HorizontalAlignment.Left,
+                    Width = Math.Max(12, 280.0 * count / maxVal),
+                    Background = GitXPalette.RepoGradientBrush(name)
+                });
+                rankStack.Children.Add(item);
+            }
         }
-        Ranking(T("贡献者", "Contributors"), stats.Authors);
-        Ranking(T("热点文件 · 每仓库最近 300 次提交", "Hot files · latest 300 commits per repository"), stats.Files);
+        AddRanking(T("贡献者排行", "Contributors"), stats.Authors);
+        AddRanking(T("热点文件", "Hot files"), stats.Files);
         if (stats.Unavailable.Count > 0)
-            content.Children.Add(Note(T("未计入：", "Skipped: ") + string.Join("\n", stats.Unavailable)));
-        await new ContentDialog { XamlRoot = Shell.XamlRoot, RequestedTheme = Shell.RequestedTheme,
-            Title = all ? T("全局统计", "All projects") : ActiveProject.Name,
-            Content = new ScrollViewer { Content = content, MaxHeight = Math.Max(170, Shell.ActualHeight - 240) },
-            CloseButtonText = T("关闭", "Close") }.ShowAsync();
+            rankStack.Children.Add(new TextBlock
+            {
+                Text = T("未计入：", "Skipped: ") + string.Join(", ", stats.Unavailable),
+                FontSize = 11, Foreground = GitXPalette.TextSecondary(dark), TextWrapping = TextWrapping.Wrap
+            });
+        rankCard.Child = rankStack;
+        Grid.SetColumn(rankCard, 1);
+        bottom.Children.Add(rankCard);
+        host.Children.Add(bottom);
     }
 }

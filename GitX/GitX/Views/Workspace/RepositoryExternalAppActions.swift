@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct RepositoryExternalAppActions: View {
-    @Environment(AppStore.self) private var store
+    let store: AppStore
     @Environment(\.appLanguage) private var lang
     let path: String
 

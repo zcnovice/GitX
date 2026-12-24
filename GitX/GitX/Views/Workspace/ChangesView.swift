@@ -1480,11 +1480,7 @@ private struct CommitComposerView: View {
                 .focused($isSummaryFocused)
                 .padding(.horizontal, 11)
                 .padding(.vertical, 8.5)
-                .background(GitXTheme.subtleFill(scheme: scheme), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .strokeBorder(GitXTheme.cardBorder(scheme: scheme), lineWidth: 1)
-                }
+                .glassFieldSurface()
                 .onSubmit {
                     if model.canCommit {
                         Task { await model.submitCommit() }
@@ -1510,11 +1506,7 @@ private struct CommitComposerView: View {
                         .allowsHitTesting(false)
                 }
             }
-            .background(GitXTheme.subtleFill(scheme: scheme), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(GitXTheme.cardBorder(scheme: scheme), lineWidth: 1)
-            }
+            .glassFieldSurface()
 
             HStack(spacing: 8) {
                 GlassCompactCheckboxToggle(

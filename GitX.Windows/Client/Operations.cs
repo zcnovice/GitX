@@ -6,6 +6,7 @@ public sealed partial class Repository
     {
         path = Path.GetFullPath(path);
         var parent = Directory.GetParent(path)?.FullName ?? throw new ArgumentException(nameof(path));
+        Directory.CreateDirectory(parent);
         string[] args = ["init", "--", path];
         if (!string.IsNullOrWhiteSpace(source))
         {
@@ -53,6 +54,7 @@ public sealed partial class Repository
         string[] args = operation switch
         {
             "create" => ["switch", "-c", name, start],
+            "branch" => ["branch", "--", name, start],
             "switch" => ["switch", name],
             "track" => ["switch", "--track", name],
             "merge" => ["merge", "--no-edit", name],
@@ -69,5 +71,36 @@ public sealed partial class Repository
             _ => throw new ArgumentException(nameof(operation))
         };
         return Git(args, default);
+    }
+
+    public Task<string> Stash(string? message, bool includeUntracked)
+    {
+        List<string> args = ["stash", "push"];
+        if (includeUntracked) args.Add("-u");
+        if (!string.IsNullOrWhiteSpace(message)) args.AddRange(["-m", message.Trim()]);
+        return Git(args.ToArray(), default);
+    }
+
+    public Task<string> CreateTag(string name, string start = "HEAD", string? annotation = null)
+    {
+        if (string.IsNullOrWhiteSpace(name) || name.StartsWith('-') || start.StartsWith('-'))
+            throw new ArgumentException("名称无效。 / Invalid name.");
+        var trimmed = name.Trim();
+        if (!string.IsNullOrWhiteSpace(annotation))
+            return Git(["tag", "-a", "-m", annotation.Trim(), "--", trimmed, start], default);
+        return Git(["tag", "--", trimmed, start], default);
+    }
+
+    public static string DeriveRepoFolderName(string url)
+    {
+        if (string.IsNullOrWhiteSpace(url)) return "";
+        var trimmed = url.Trim().TrimEnd('/', '\\');
+        var sepIdx = Math.Max(trimmed.LastIndexOf('/'), Math.Max(trimmed.LastIndexOf('\\'), trimmed.LastIndexOf(':')));
+        var leaf = sepIdx >= 0 ? trimmed[(sepIdx + 1)..] : trimmed;
+        if (leaf.EndsWith(".git", StringComparison.OrdinalIgnoreCase))
+            leaf = leaf[..^4];
+        leaf = leaf.Trim();
+        if (leaf is "" or "." or ".." || leaf.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) return "";
+        return leaf;
     }
 }

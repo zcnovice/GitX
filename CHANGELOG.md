@@ -7,6 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-24
+
+### Added
+
+- **Named AI Profiles & Dynamic Model Picker (macOS & Windows)** — Save, switch, and delete multiple named AI configurations with automatic host-based naming, dynamic `/models` endpoint loading with search and manual input fallback, credential clearing on host changes, and `[REDACTED]` API key masking in connection errors.
+- **Installed Editors & Terminals Integration (macOS & Windows)** — Automatically detect installed editors (VS Code, Cursor, Windsurf, Trae, Antigravity, VSCodium, Zed, Sublime Text, JetBrains IDEs, etc.) and terminals (iTerm2/Ghostty/Terminal on macOS; Windows Terminal, PowerShell 7, Windows PowerShell, Git Bash, CMD on Windows) to open repositories or worktrees in one click.
+- **One-Click Commit Message Clear (macOS & Windows)** — Quickly clear the active commit message draft without affecting drafts saved for other changelists.
+- **Unified Frosted-Glass Menus (macOS)** — Standardized context menus, popovers, and input fields across sidebar, dashboard, tabs, branches, history, blame, diff, compare, worktrees, settings, and updater sheets, marking active items and fixing multi-window menu dismissal.
+
+### Fixed
+
+- Improved revision search feedback and long model list scrolling limits inside Settings.
+
+## [0.1.6] - 2026-12-24
+
+### Added
+
+- **Windows Client (WinUI 3) Visual & UX Overhaul** — Rebuilt the Windows client UI to match macOS GitX across Light/Dark themes with global cobalt blue accent overrides, repository sidebar groups (create/rename/delete/collapse), cross-repository 53-week commit heatmap dashboard, and full context menus across sidebar, dashboard cards, branches drawer, commit history, and changelists.
+- **Windows Interactive Compare, Changelists & Action Sheets** — Added widescreen dual-pane Revision Compare (`A..B` / `A...B`, endpoint swap, live diff preview, File History / Blame links), collapsible Changelists/Staging cards with full blank-area/group/file context menus, smooth Bezier commit graph curves with dynamic lane spacing and halo/ring nodes, collapsible branch drawer sections, and card-style sheets for Worktree create/move, Clone/Init repository, Branch/Tag/Stash/Push/Add Remote.
+- **Windows Fast Scan & Checkbox Import** — Skipped heavy build/cache/hidden directories during repository scanning, fixed Sourcetree `bookmarks.xml` folder group parsing (`xsi:type="BookmarkFolderNode"`), and replaced auto-import with interactive checkbox selection dialogs showing scan timing, filter, select-new/clear, target group picker, and missing-path toggle.
+- **Windows Settings Center & Auto-Updater Fixes** — Added tabbed Settings (General / AI Assistant) with live theme/language switching, auto-watch toggle, Git environment detection, persisted AI config with connection test, and fixed auto-update checks for unsigned open-source CI builds (strict SHA-256 verification retained, signed-to-unsigned downgrades still blocked), GitHub API headers/rate-limit handling, and cancellable download progress dialog.
+
+### Fixed
+
+- Fixed Windows Settings dialog bottom clipping and duplicate repository name disambiguation in sidebar/tabs (`Back/Dev`, `Front/Dev`).
+- Switched Windows dashboard refresh to progressive two-phase loading and aligned diff right padding.
+- Fixed Windows `SystemAccentColor` fallback purple controls (`ToggleSwitch`, `TextBox` focus indicator, `ListViewItem` selection bar).
+
 ## [0.1.5] - 2026-12-23
 
 ### Added

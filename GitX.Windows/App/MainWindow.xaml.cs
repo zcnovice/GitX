@@ -1,10 +1,13 @@
 using System.Globalization;
 using GitX.Client;
+using Microsoft.UI;
 using Microsoft.UI.Composition.SystemBackdrops;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Windows.Graphics;
 using Windows.Storage.Pickers;
+using Windows.UI;
 using WinRT.Interop;
 
 namespace GitX.Desktop;
@@ -15,11 +18,22 @@ public sealed partial class MainWindow : Window
     private Snapshot? snapshot;
     private Commit[] commits = [];
     private CancellationTokenSource? preview;
+    private CancellationTokenSource? commitPreview;
     private readonly CancellationTokenSource lifetime = new();
 
     private bool busy;
     private bool updating;
-    private bool showingHistory => Mode.SelectedItem == HistoryTab;
+    private bool sidebarVisible = true;
+    private bool branchDrawerVisible = true;
+    private bool commitTreeMode;
+    private string topMode = "dashboard"; // "dashboard" | "stats" | "workspace"
+    private string workspaceTab = "history"; // "changes" | "history" | "branches" | "stats"
+    private string changesViewMode = "changelists"; // "changelists" | "staging"
+    private string branchSubTab = "local"; // "local" | "stash" | "tag" | "worktree" | "remote"
+    private Change? selectedChange;
+    private bool showingHistory => topMode == "workspace" && workspaceTab == "history";
+    private bool IsDark => Shell.RequestedTheme == ElementTheme.Dark
+        || (Shell.RequestedTheme == ElementTheme.Default && Application.Current.RequestedTheme == ApplicationTheme.Dark);
 
     private static string T(string zh, string en) =>
         (State.Language.Length == 0 ? CultureInfo.CurrentUICulture.TwoLetterISOLanguageName : State.Language) == "zh" ? zh : en;
@@ -34,36 +48,252 @@ public sealed partial class MainWindow : Window
             if (File.Exists(iconPath)) AppWindow.SetIcon(iconPath);
         }
         catch { }
+        try { AppWindow.Resize(new SizeInt32(1320, 840)); } catch { }
+        try
+        {
+            ExtendsContentIntoTitleBar = true;
+            SetTitleBar(TitleBarDragArea);
+        }
+        catch { }
         try
         {
             if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000) && MicaController.IsSupported())
-            {
                 SystemBackdrop = new MicaBackdrop();
-                Shell.Background = null;
-            }
         }
         catch { }
         InitializeWorkspace();
+        AttachContextMenus();
+        ApplyTitleBarColors();
         Localize();
-        Closed += (_, _) => { lifetime.Cancel(); preview?.Cancel(); StopWatching(); SaveDraft(); Save(); };
+        SetTopMode("dashboard");
+        _ = RefreshDashboardDataAsync();
+        Closed += (_, _) => { lifetime.Cancel(); preview?.Cancel(); commitPreview?.Cancel(); StopWatching(); SaveDraft(); Save(); };
+    }
+
+    private void ApplyTitleBarColors()
+    {
+        try
+        {
+            var tb = AppWindow.TitleBar;
+            tb.BackgroundColor = Colors.Transparent;
+            tb.InactiveBackgroundColor = Colors.Transparent;
+            tb.ButtonBackgroundColor = Colors.Transparent;
+            tb.ButtonInactiveBackgroundColor = Colors.Transparent;
+            var fg = IsDark ? Color.FromArgb(255, 0xE5, 0xE7, 0xEB) : Color.FromArgb(255, 0x1F, 0x29, 0x37);
+            var muted = IsDark ? Color.FromArgb(255, 0x6B, 0x72, 0x80) : Color.FromArgb(255, 0x9C, 0xA3, 0xAF);
+            var hover = IsDark ? Color.FromArgb(30, 255, 255, 255) : Color.FromArgb(18, 0, 0, 0);
+            tb.ButtonForegroundColor = fg;
+            tb.ButtonInactiveForegroundColor = muted;
+            tb.ButtonHoverForegroundColor = fg;
+            tb.ButtonHoverBackgroundColor = hover;
+        }
+        catch { }
     }
 
     private void Localize()
     {
-        RepoName.Text = T("本地工作区", "Local workspace");
-        WelcomeTitle.Text = T("打开 Git 仓库", "Open a Git repository");
-        WelcomeBody.Text = T("选择一个本地目录，查看改动和提交历史。", "Choose a local folder to review changes and history.");
-        ChooseButton.Content = T("选择文件夹", "Choose folder");
-        OpenButton.Content = T("打开仓库", "Open repository");
+        SidebarFilter.PlaceholderText = T("过滤仓库…", "Filter repositories…");
+        GlobalOverviewLabel.Text = T("全局总览", "Overview");
+        GlobalStatsLabel.Text = T("数据统计", "Analytics");
+        AddRepoBtn.Content = T("+ 添加", "+ Add");
+        ToolTipService.SetToolTip(ThemeLightBtn, T("浅色主题", "Light theme"));
+        ToolTipService.SetToolTip(ThemeDarkBtn, T("深色主题", "Dark theme"));
+        ToolTipService.SetToolTip(ThemeSystemBtn, T("跟随系统", "System theme"));
+        ToolTipService.SetToolTip(SettingsBtn, T("设置与更新", "Preferences & Updates"));
+        ToolTipService.SetToolTip(ToggleSidebarBtn, T("显示/隐藏侧边栏", "Toggle sidebar"));
+
+        PullButton.Content = T("拉取 ▾", "Pull ▾");
+        PushButton.Content = T("推送 ▾", "Push ▾");
+        FetchButton.Content = T("抓取", "Fetch");
+        StashButton.Content = T("贮藏", "Stash");
+        BranchButton.Content = T("+ 分支", "+ Branch");
+        CompareQuickButton.Content = T("对比", "Compare");
         ToolTipService.SetToolTip(RefreshButton, T("刷新 (F5)", "Refresh (F5)"));
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(RefreshButton, T("刷新", "Refresh"));
-        Filter.PlaceholderText = T("筛选文件或提交", "Filter files or commits");
-        StatusTab.Text = T("文件状态", "Changes");
-        HistoryTab.Text = T("提交历史", "History");
-        Message.PlaceholderText = T("提交说明", "Commit message");
-        Notice.Text = T("打开仓库  Ctrl+O     刷新  F5", "Open  Ctrl+O     Refresh  F5");
+
+        TabBranchesBtn.Content = T("分支贮藏", "Branches");
+        TabStatsBtn.Content = T("仓库统计", "Stats");
+        ToggleBranchDrawerBtn.Content = T("分支栏", "Refs");
+        TabChangelistsBtn.Content = T("变更列表", "Changelists");
+        TabStagingBtn.Content = T("暂存区", "Staging");
+        ToolTipService.SetToolTip(NewChangelistBtn, T("新建变更列表", "New changelist"));
+
+        Filter.PlaceholderText = T("筛选文件或分组…", "Filter files or lists…");
+        HistoryFilter.PlaceholderText = T("搜索提交信息…", "Search commits…");
+        ComposerTitle.Text = T("提交说明", "Commit message");
+        ClearMessageBtn.Content = T("清空", "Clear");
+        AiButton.Content = T("✨ AI 生成", "✨ AI");
+        Message.PlaceholderText = T("摘要（如 feat(ui): 优化布局）", "Summary (e.g. feat(ui): refine layout)");
+        PreviewHistoryBtn.Content = T("历史", "History");
+        PreviewBlameBtn.Content = "Blame";
+
+        PinBaseBtn.Content = pinnedCompareBase == null
+            ? T("固定基准", "Pin base")
+            : T($"基准: {pinnedCompareBase.Ref[..Math.Min(7, pinnedCompareBase.Ref.Length)]}", $"Base: {pinnedCompareBase.Ref[..Math.Min(7, pinnedCompareBase.Ref.Length)]}");
+        CompareCommitsBtn.Content = T("对比", "Compare");
+        OpenTreeBtn.Content = T("文件树", "File tree");
+        CommitActionsBtn.Content = T("提交操作 ▾", "Actions ▾");
+        ColGraph.Text = T("图表", "Graph");
+        ColDesc.Text = T("描述与分支", "Description");
+        ColHash.Text = T("提交", "Commit");
+        ColAuthor.Text = T("作者", "Author");
+        ColTime.Text = T("时间", "Time");
+        CommitTabChangedBtn.Content = T("本次变更", "Changed");
+        CommitTabTreeBtn.Content = T("完整文件树", "File tree");
+
+        if (snapshot == null)
+        {
+            TabChangesBtn.Content = T("文件状态", "Changes");
+            TabHistoryBtn.Content = T("提交历史", "History");
+            Notice.Text = T("Ctrl+O 打开仓库   ·   Ctrl+K 快速切换   ·   F5 刷新", "Ctrl+O Open   ·   Ctrl+K Switch   ·   F5 Refresh");
+        }
+
         BuildToolbar();
+        RenderSidebar();
+        UpdateNavButtonStyles();
+        if (topMode == "dashboard") RenderDashboard();
+        else if (topMode == "stats") _ = LoadStatsInto(StatsHost, true);
     }
+
+    private void SetTopMode(string mode)
+    {
+        topMode = mode;
+        DashboardView.Visibility = mode == "dashboard" ? Visibility.Visible : Visibility.Collapsed;
+        StatsView.Visibility = mode == "stats" ? Visibility.Visible : Visibility.Collapsed;
+        Workspace.Visibility = mode == "workspace" ? Visibility.Visible : Visibility.Collapsed;
+        UpdateNavButtonStyles();
+        if (mode == "dashboard") RenderDashboard();
+        else if (mode == "stats") _ = Execute(() => LoadStatsInto(StatsHost, true));
+        else if (mode == "workspace" && repo != null) SetWorkspaceTab(workspaceTab);
+    }
+
+    private void SetWorkspaceTab(string tab)
+    {
+        workspaceTab = tab;
+        ChangesPane.Visibility = tab == "changes" ? Visibility.Visible : Visibility.Collapsed;
+        HistoryPane.Visibility = tab == "history" ? Visibility.Visible : Visibility.Collapsed;
+        BranchesPane.Visibility = tab == "branches" ? Visibility.Visible : Visibility.Collapsed;
+        RepoStatsPane.Visibility = tab == "stats" ? Visibility.Visible : Visibility.Collapsed;
+        UpdateNavButtonStyles();
+        if (repo == null) return;
+        if (tab == "branches") _ = Execute(RenderBranchesView);
+        else if (tab == "stats") _ = Execute(() => LoadStatsInto(RepoStatsHost, false));
+        else Populate();
+    }
+
+    private void UpdateNavButtonStyles()
+    {
+        var dark = IsDark;
+        void StyleSeg(Button btn, bool active, bool primaryPill = false)
+        {
+            if (active)
+            {
+                btn.Background = primaryPill ? GitXPalette.AccentBrush(dark) : GitXPalette.CardBrush(dark);
+                btn.Foreground = primaryPill
+                    ? new SolidColorBrush(Colors.White)
+                    : GitXPalette.TextPrimary(dark);
+            }
+            else
+            {
+                btn.Background = new SolidColorBrush(Colors.Transparent);
+                btn.Foreground = GitXPalette.TextSecondary(dark);
+            }
+        }
+
+        var overviewActive = topMode == "dashboard";
+        GlobalOverviewBtn.Background = overviewActive ? GitXPalette.AccentBrush(dark) : GitXPalette.PillBrush(dark);
+        GlobalOverviewBtn.Foreground = overviewActive ? new SolidColorBrush(Colors.White) : GitXPalette.TextPrimary(dark);
+        GlobalOverviewBtn.BorderBrush = overviewActive ? GitXPalette.AccentBrush(dark) : GitXPalette.BorderBrush(dark);
+        OverviewCountPill.Background = overviewActive
+            ? new SolidColorBrush(Color.FromArgb(64, 255, 255, 255))
+            : new SolidColorBrush(dark ? Color.FromArgb(40, 255, 255, 255) : Color.FromArgb(20, 0, 0, 0));
+        OverviewCountText.Foreground = overviewActive ? new SolidColorBrush(Colors.White) : GitXPalette.TextSecondary(dark);
+
+        var statsActive = topMode == "stats";
+        GlobalStatsBtn.Background = statsActive ? GitXPalette.ChangeBrush('A', dark) : GitXPalette.PillBrush(dark);
+        GlobalStatsBtn.Foreground = statsActive ? new SolidColorBrush(Colors.White) : GitXPalette.TextPrimary(dark);
+        GlobalStatsBtn.BorderBrush = statsActive ? GitXPalette.ChangeBrush('A', dark) : GitXPalette.BorderBrush(dark);
+
+        StyleSeg(TabChangesBtn, topMode == "workspace" && workspaceTab == "changes");
+        StyleSeg(TabHistoryBtn, topMode == "workspace" && workspaceTab == "history");
+        StyleSeg(TabBranchesBtn, topMode == "workspace" && workspaceTab == "branches");
+        StyleSeg(TabStatsBtn, topMode == "workspace" && workspaceTab == "stats");
+
+        ToggleBranchDrawerBtn.Background = branchDrawerVisible ? GitXPalette.AccentSoftBrush(dark) : GitXPalette.PillBrush(dark);
+        ToggleBranchDrawerBtn.Foreground = branchDrawerVisible ? GitXPalette.AccentBrush(dark) : GitXPalette.TextSecondary(dark);
+
+        StyleSeg(CommitTabChangedBtn, !commitTreeMode);
+        StyleSeg(CommitTabTreeBtn, commitTreeMode);
+        StyleSeg(TabChangelistsBtn, changesViewMode == "changelists");
+        StyleSeg(TabStagingBtn, changesViewMode == "staging");
+    }
+
+    private void TabChangelistsClicked(object sender, RoutedEventArgs args)
+    {
+        changesViewMode = "changelists";
+        UpdateNavButtonStyles();
+        if (snapshot != null) RenderChangesList();
+    }
+
+    private void TabStagingClicked(object sender, RoutedEventArgs args)
+    {
+        changesViewMode = "staging";
+        UpdateNavButtonStyles();
+        if (snapshot != null) RenderChangesList();
+    }
+
+    private async void NewChangelistClicked(object sender, RoutedEventArgs args)
+    {
+        if (repo != null) await Execute(() => CreateChangelistDialog());
+    }
+
+    private void ToggleSidebarClicked(object sender, RoutedEventArgs args)
+    {
+        sidebarVisible = !sidebarVisible;
+        SidebarColumn.Width = new GridLength(sidebarVisible ? 248 : 0);
+        SidebarPanel.Visibility = sidebarVisible ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void ToggleBranchDrawerClicked(object sender, RoutedEventArgs args)
+    {
+        branchDrawerVisible = !branchDrawerVisible;
+        BranchDrawerColumn.Width = new GridLength(branchDrawerVisible ? 228 : 0);
+        BranchDrawer.Visibility = branchDrawerVisible ? Visibility.Visible : Visibility.Collapsed;
+        UpdateNavButtonStyles();
+    }
+
+    private void GlobalOverviewClicked(object sender, RoutedEventArgs args) => SetTopMode("dashboard");
+    private void GlobalStatsClicked(object sender, RoutedEventArgs args) => SetTopMode("stats");
+    private void TabChangesClicked(object sender, RoutedEventArgs args) => SetWorkspaceTab("changes");
+    private void TabHistoryClicked(object sender, RoutedEventArgs args) => SetWorkspaceTab("history");
+    private void TabBranchesClicked(object sender, RoutedEventArgs args) => SetWorkspaceTab("branches");
+    private void TabStatsClicked(object sender, RoutedEventArgs args) => SetWorkspaceTab("stats");
+
+    private void ThemeLightClicked(object sender, RoutedEventArgs args) => ApplyQuickTheme("Light");
+    private void ThemeDarkClicked(object sender, RoutedEventArgs args) => ApplyQuickTheme("Dark");
+    private void ThemeSystemClicked(object sender, RoutedEventArgs args) => ApplyQuickTheme("Default");
+
+    private void ApplyQuickTheme(string theme)
+    {
+        State.Theme = theme;
+        if (Enum.TryParse<ElementTheme>(theme, out var et)) Shell.RequestedTheme = et;
+        Save();
+        ApplyTitleBarColors();
+        UpdateNavButtonStyles();
+        RenderSidebar();
+        if (repo != null)
+        {
+            DrawTabs();
+            Populate();
+            _ = RenderBranchDrawer();
+            if (workspaceTab == "branches") _ = RenderBranchesView();
+            else if (workspaceTab == "stats") _ = LoadStatsInto(RepoStatsHost, false);
+        }
+        if (topMode == "dashboard") RenderDashboard();
+        else if (topMode == "stats") _ = LoadStatsInto(StatsHost, true);
+    }
+
+    private async void SettingsClicked(object sender, RoutedEventArgs args) => await Execute(Appearance);
 
     private async void OpenClicked(object sender, RoutedEventArgs args)
     {
@@ -84,12 +314,85 @@ public sealed partial class MainWindow : Window
         if (repo != null) await Execute(() => Load(repo));
     }
 
+    private async void FetchQuickClicked(object sender, RoutedEventArgs args)
+    {
+        if (repo != null) await Execute(() => RunGit(() => repo.Fetch(lifetime.Token)));
+    }
+
+    private async void StashQuickClicked(object sender, RoutedEventArgs args)
+    {
+        if (repo != null) await Execute(() => CreateRef(T("贮藏全部（含未跟踪）", "Stash all including untracked"), "stash"));
+    }
+
+    private async void NewBranchQuickClicked(object sender, RoutedEventArgs args)
+    {
+        if (repo != null) await Execute(() => CreateRef(T("新建分支", "New branch"), "create"));
+    }
+
+    private async void CompareQuickClicked(object sender, RoutedEventArgs args)
+    {
+        if (repo != null) await Execute(OpenComparePicker);
+    }
+
+    private async void AiClicked(object sender, RoutedEventArgs args)
+    {
+        if (repo != null) await Execute(GenerateMessage);
+    }
+
+    private async void PreviewHistoryClicked(object sender, RoutedEventArgs args)
+    {
+        if (repo != null && selectedChange != null)
+            await Execute(() => OpenFileHistory(selectedChange.Path));
+    }
+
+    private async void PreviewBlameClicked(object sender, RoutedEventArgs args)
+    {
+        if (repo != null && selectedChange != null)
+            await Execute(() => OpenBlame(selectedChange.Path));
+    }
+
+    private void PinBaseClicked(object sender, RoutedEventArgs args)
+    {
+        if (History.SelectedItem is not LogItem row)
+        {
+            Notice.Text = T("请先在提交历史中选择一条记录。", "Select a commit first.");
+            return;
+        }
+        var c = row.Value;
+        pinnedCompareBase = new CompareEndpoint("commit", c.Hash, $"{c.ShortHash}  {c.Subject}");
+        Localize();
+        Notice.Text = T($"已固定对比基准：{c.ShortHash}", $"Pinned compare base: {c.ShortHash}");
+    }
+
+    private async void CompareCommitsClicked(object sender, RoutedEventArgs args)
+    {
+        if (repo == null) return;
+        if (pinnedCompareBase != null)
+        {
+            var target = History.SelectedItem is LogItem row && row.Value.Hash != pinnedCompareBase.Ref
+                ? new CompareEndpoint("commit", row.Value.Hash, $"{row.Value.ShortHash}  {row.Value.Subject}")
+                : CompareEndpoint.WorkingTree(T("当前工作区", "Working tree"));
+            await Execute(() => ShowCompareResult(pinnedCompareBase, target, false));
+        }
+        else await Execute(OpenComparePicker);
+    }
+
+    private async void OpenTreeClicked(object sender, RoutedEventArgs args)
+    {
+        if (repo == null) return;
+        var rev = History.SelectedItem is LogItem row ? row.Value.Hash : "HEAD";
+        await Execute(() => OpenHistoricalTree(rev));
+    }
+
     private void SetControlsEnabled(bool enabled)
     {
-        Toolbar.IsHitTestVisible = Tabs.IsHitTestVisible = enabled;
-        OpenButton.IsEnabled = ChooseButton.IsEnabled = Mode.IsEnabled = Filter.IsEnabled = enabled;
-        Message.IsEnabled = Files.IsEnabled = History.IsEnabled = enabled;
+        Tabs.IsHitTestVisible = enabled;
+        SidebarGroups.IsHitTestVisible = enabled;
         RefreshButton.IsEnabled = enabled && repo != null;
+        PullButton.IsEnabled = PushButton.IsEnabled = FetchButton.IsEnabled = StashButton.IsEnabled = enabled && repo != null;
+        BranchButton.IsEnabled = CompareQuickButton.IsEnabled = MoreToolsButton.IsEnabled = enabled && repo != null;
+        Message.IsEnabled = History.IsEnabled = enabled;
+        ChangesListHost.IsHitTestVisible = enabled;
         UpdateActions();
     }
 
@@ -124,39 +427,72 @@ public sealed partial class MainWindow : Window
             pinnedCompareBase = null;
             Message.Text = State.Remember(candidate.Root).Draft;
             Filter.Text = "";
+            HistoryFilter.Text = "";
         }
         repo = candidate;
         snapshot = status;
         commits = log;
-        Title = $"GitX  —  {Path.GetFileName(repo.Root)}";
-        RepoName.Text = $"{Path.GetFileName(repo.Root)}    /    {status.Branch}";
+        var displayName = State.Remember(repo.Root).Name;
+        Title = $"GitX  —  {displayName}";
+        RepoAvatar.Content = GitXPalette.CreateRepoAvatar(displayName, 36);
+        RepoName.Text = displayName;
+        RepoBranchText.Text = status.Branch;
         RepoPath.Text = repo.Root;
-        Welcome.Visibility = Visibility.Collapsed;
-        Workspace.Visibility = Visibility.Visible;
-        int total = status.Changes.Select(c => c.Path).Distinct().Count();
-        StatusTab.Text = T($"文件状态 ({total})", $"Changes ({total})");
-        Notice.Text = T($"{total} 个变更文件   ·   最近 {log.Length} 条提交", $"{total} changed files   ·   {log.Length} recent commits");
+        var total = status.Changes.Select(c => c.Path).Distinct().Count();
+        repoSummaries[repo.Root] = new RepoSummary(repo.Root, true, status.Branch, total,
+            status.Changes.Count(c => c.Conflict),
+            repoSummaries.GetValueOrDefault(repo.Root)?.Ahead ?? 0,
+            repoSummaries.GetValueOrDefault(repo.Root)?.Behind ?? 0,
+            log.FirstOrDefault()?.Subject ?? "",
+            log.FirstOrDefault()?.Timestamp ?? 0);
+        TabChangesBtn.Content = T($"文件状态 ({total})", $"Changes ({total})");
+        TabHistoryBtn.Content = T($"提交历史 ({log.Length})", $"History ({log.Length})");
+        var dark = IsDark;
         if (operation != null || status.Changes.Any(c => c.Conflict))
         {
             int conflicts = status.Changes.Count(c => c.Conflict);
-            Notice.Text = operation + T($"   {conflicts} 个冲突 · 请从冲突菜单继续或中止", $"   {conflicts} conflicts · See Conflicts menu");
+            RepoStatusPill.Background = GitXPalette.ChangeSoftBrush('U', dark);
+            RepoStatusText.Foreground = GitXPalette.ChangeBrush('U', dark);
+            RepoStatusText.Text = $"{operation ?? "conflict"} · {conflicts} " + T("冲突", "conflicts");
+            Notice.Text = operation + T($"   {conflicts} 个冲突 · 请从右上「···」冲突菜单继续或中止", $"   {conflicts} conflicts · Open More → Conflicts");
         }
+        else if (total > 0)
+        {
+            RepoStatusPill.Background = new SolidColorBrush(Color.FromArgb(dark ? (byte)42 : (byte)28, 0xF0, 0x6A, 0x4E));
+            RepoStatusText.Foreground = new SolidColorBrush(dark ? Color.FromArgb(255, 0xFB, 0x92, 0x3C) : Color.FromArgb(255, 0xD9, 0x4E, 0x3B));
+            RepoStatusText.Text = T($"{total} 处未提交改动", $"{total} uncommitted");
+            Notice.Text = T($"{total} 个变更文件   ·   最近 {log.Length} 条提交", $"{total} changed files   ·   {log.Length} recent commits");
+        }
+        else
+        {
+            RepoStatusPill.Background = GitXPalette.ChangeSoftBrush('A', dark);
+            RepoStatusText.Foreground = GitXPalette.ChangeBrush('A', dark);
+            RepoStatusText.Text = T("✓ 工作区干净", "✓ Clean");
+            Notice.Text = T($"工作区干净   ·   最近 {log.Length} 条提交", $"Clean working tree   ·   {log.Length} recent commits");
+        }
+        SetTopMode("workspace");
         if (switching)
         {
             ActivateTab(candidate.Root);
             await Watch(candidate);
         }
+        else
+        {
+            DrawTabs();
+            RenderSidebar();
+        }
         Populate();
-    }
-
-    private void ModeChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
-    {
-        if (snapshot == null) return;
-        Filter.Text = "";
-        Populate();
+        await RenderBranchDrawer();
+        if (workspaceTab == "branches") await RenderBranchesView();
+        else if (workspaceTab == "stats") await LoadStatsInto(RepoStatsHost, false);
     }
 
     private void FilterChanged(object sender, TextChangedEventArgs args)
+    {
+        if (snapshot != null) Populate();
+    }
+
+    private void HistoryFilterChanged(object sender, TextChangedEventArgs args)
     {
         if (snapshot != null) Populate();
     }
@@ -165,43 +501,195 @@ public sealed partial class MainWindow : Window
     {
         if (snapshot == null) return;
         updating = true;
-        string query = Filter.Text.Trim();
-        bool Matches(string s) => s.Contains(query, StringComparison.OrdinalIgnoreCase);
-        bool history = showingHistory;
-        Files.Visibility = Composer.Visibility = history ? Visibility.Collapsed : Visibility.Visible;
-        History.Visibility = history ? Visibility.Visible : Visibility.Collapsed;
-        if (history)
+        var dark = IsDark;
+        RenderChangesList();
+
+        string histQuery = HistoryFilter.Text.Trim();
+        bool HistMatches(string s) => s.Contains(histQuery, StringComparison.OrdinalIgnoreCase);
+        string? lastCommit = (History.SelectedItem as LogItem)?.Value.Hash;
+        int maxLane = 0;
+        foreach (var c in commits)
         {
-            string? last = (History.SelectedItem as LogItem)?.Value.Hash;
-            // Keep lane positions consistent across rows. Filtering removes intermediate edges.
-            int lastLane = commits.Select(c => c.Lane).DefaultIfEmpty(0).Max();
-            double spacing = query.Length == 0 ? Math.Min(12, 84.0 / Math.Max(1, lastLane)) : 0;
-            var rows = commits.Where(c => Matches(c.Subject) || Matches(c.Author) || Matches(c.Hash))
-                .Select(c => new LogItem(c, spacing)).ToArray();
-            History.ItemsSource = rows;
-            History.SelectedItem = rows.FirstOrDefault(r => r.Value.Hash == last) ?? rows.FirstOrDefault();
+            if (c.Lane > maxLane) maxLane = c.Lane;
+            foreach (var e in c.Through) { if (e.From > maxLane) maxLane = e.From; if (e.To > maxLane) maxLane = e.To; }
+            foreach (var e in c.Incoming) { if (e.From > maxLane) maxLane = e.From; if (e.To > maxLane) maxLane = e.To; }
+            foreach (var e in c.Outgoing) { if (e.From > maxLane) maxLane = e.From; if (e.To > maxLane) maxLane = e.To; }
         }
-        else
-        {
-            var last = (Files.SelectedItem as FileItem)?.Value;
-            var rows = snapshot.Changes.Where(c => Matches(c.Label) || Matches(ListName(ActiveProject.GroupOf(c))))
-                .OrderBy(ActiveProject.GroupOf).ThenByDescending(c => c.Staged)
-                .Select(c => new FileItem(c, ActiveProject.GroupOf(c))).ToArray();
-            Files.ItemsSource = rows;
-            Files.SelectedItem = rows.FirstOrDefault(r => r.Value == last)
-                ?? rows.FirstOrDefault(r => r.Value.Path == last?.Path) ?? rows.FirstOrDefault();
-        }
-        bool empty = (history ? History : Files).Items.Count == 0;
-        EmptyList.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
-        EmptyList.Text = query.Length > 0 ? T("没有匹配项", "No matches")
-            : history ? T("暂无提交", "No commits yet") : T("工作区干净", "Working tree clean");
+        double graphWidth = histQuery.Length == 0 ? Math.Clamp(24 + (maxLane + 1) * 14, 68, 168) : 32;
+        double spacing = histQuery.Length == 0
+            ? (maxLane <= 0 ? 14 : Math.Clamp((graphWidth - 24.0) / maxLane, 11.0, 15.0))
+            : 0;
+        ColGraphCol.Width = new GridLength(graphWidth);
+        var histRows = commits
+            .Where(c => HistMatches(c.Subject) || HistMatches(c.Author) || HistMatches(c.Hash))
+            .Select(c => new LogItem(c, spacing, graphWidth, dark)).ToArray();
+        History.ItemsSource = histRows;
+        History.SelectedItem = histRows.FirstOrDefault(r => r.Value.Hash == lastCommit) ?? histRows.FirstOrDefault();
+
         updating = false;
         ShowSelection();
+        ShowSelectedCommitDetails();
     }
 
-    private void SelectionChanged(object sender, SelectionChangedEventArgs args)
+    private void HistorySelectionChanged(object sender, SelectionChangedEventArgs args)
     {
-        if (!updating && snapshot != null) ShowSelection();
+        if (!updating && snapshot != null) ShowSelectedCommitDetails();
+    }
+
+    private async void CommitTabChangedClicked(object sender, RoutedEventArgs args)
+    {
+        commitTreeMode = false;
+        UpdateNavButtonStyles();
+        await LoadCommitFilesList();
+    }
+
+    private async void CommitTabTreeClicked(object sender, RoutedEventArgs args)
+    {
+        commitTreeMode = true;
+        UpdateNavButtonStyles();
+        await LoadCommitFilesList();
+    }
+
+    private async void ShowSelectedCommitDetails()
+    {
+        var commit = (History.SelectedItem as LogItem)?.Value;
+        CommitDiffLines.ItemsSource = null;
+        CommitDiffScroll.ChangeView(0, 0, null, true);
+        if (repo == null || commit == null)
+        {
+            CommitDetailSubject.Text = T("选择一条提交查看详情", "Select a commit");
+            CommitDetailMeta.Text = "";
+            CommitDiffTitle.Text = T("差异预览", "Diff");
+            CommitDiffHint.Text = "";
+            CommitFilesList.Items.Clear();
+            return;
+        }
+        CommitDetailSubject.Text = commit.Subject;
+        var dt = commit.Timestamp is >= -62135596800 and <= 253402300799
+            ? DateTimeOffset.FromUnixTimeSeconds(commit.Timestamp).ToLocalTime().ToString("yyyy-MM-dd HH:mm") : "";
+        CommitDetailMeta.Text = $"{commit.ShortHash}   {commit.Author}   {dt}";
+        await LoadCommitFilesList();
+    }
+
+    private async Task LoadCommitFilesList()
+    {
+        var commit = (History.SelectedItem as LogItem)?.Value;
+        CommitFilesList.Items.Clear();
+        if (repo == null || commit == null) return;
+        commitPreview?.Cancel();
+        using var req = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        commitPreview = req;
+        CommitDiffHint.Text = T("正在载入…", "Loading…");
+        try
+        {
+            if (commitTreeMode)
+            {
+                var tree = await repo.Tree(commit.Hash, req.Token);
+                req.Token.ThrowIfCancellationRequested();
+                foreach (var entry in tree.Take(500))
+                {
+                    var size = entry.Size.HasValue ? $" ({FormatBytes(entry.Size.Value)})" : "";
+                    CommitFilesList.Items.Add(new ListViewItem
+                    {
+                        Content = new TextBlock { Text = entry.Path + size, FontSize = 11.5, TextTrimming = TextTrimming.CharacterEllipsis },
+                        Tag = entry
+                    });
+                }
+                CommitDiffTitle.Text = $"{commit.ShortHash}  ·  " + T($"完整文件树 ({tree.Length})", $"File tree ({tree.Length})");
+                CommitDiffHint.Text = T("点击文件查看历史源码或与工作区对比", "Select a file to inspect");
+                CommitDiffLines.ItemsSource = null;
+            }
+            else
+            {
+                var files = await repo.CommitFiles(commit.Hash, req.Token);
+                req.Token.ThrowIfCancellationRequested();
+                var dark = IsDark;
+                foreach (var f in files)
+                {
+                    var row = new Grid { ColumnSpacing = 8, Padding = new Thickness(0, 2, 0, 2) };
+                    row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                    row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                    row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                    var code = f.Status.Length > 0 ? f.Status[0] : 'M';
+                    var badge = GitXPalette.CreatePillBadge(f.Status, GitXPalette.ChangeColor(code, dark),
+                        Color.FromArgb(dark ? (byte)42 : (byte)28, GitXPalette.ChangeColor(code, dark).R,
+                            GitXPalette.ChangeColor(code, dark).G, GitXPalette.ChangeColor(code, dark).B), 10);
+                    Grid.SetColumn(badge, 0);
+                    var label = new TextBlock
+                    {
+                        Text = f.OldPath != null ? $"{f.OldPath} → {f.Path}" : f.Path,
+                        FontSize = 11.5, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center
+                    };
+                    Grid.SetColumn(label, 1);
+                    var statText = f.IsBinary ? "Bin" : $"+{f.Additions} -{f.Deletions}";
+                    var stat = new TextBlock
+                    {
+                        Text = statText, FontSize = 10.5, FontFamily = new FontFamily("Consolas"),
+                        Foreground = GitXPalette.TextSecondary(dark), VerticalAlignment = VerticalAlignment.Center
+                    };
+                    Grid.SetColumn(stat, 2);
+                    row.Children.Add(badge);
+                    row.Children.Add(label);
+                    row.Children.Add(stat);
+                    CommitFilesList.Items.Add(new ListViewItem { Content = row, Tag = f });
+                }
+                if (files.Length > 0) CommitFilesList.SelectedIndex = 0;
+                else
+                {
+                    var fullDiff = await repo.Preview(commit, req.Token);
+                    req.Token.ThrowIfCancellationRequested();
+                    CommitDiffTitle.Text = commit.ShortHash;
+                    CommitDiffHint.Text = fullDiff.Length == 0 ? T("没有可预览的差异", "No diff available") : "";
+                    CommitDiffLines.ItemsSource = fullDiff.Select(l => new LineItem(l)).ToArray();
+                }
+            }
+        }
+        catch (OperationCanceledException) when (req.IsCancellationRequested) { }
+        catch (Exception ex) { if (!req.IsCancellationRequested) CommitDiffHint.Text = ex.Message; }
+        finally { if (commitPreview == req) commitPreview = null; }
+    }
+
+    private async void CommitFileSelected(object sender, SelectionChangedEventArgs args)
+    {
+        var commit = (History.SelectedItem as LogItem)?.Value;
+        if (repo == null || commit == null || CommitFilesList.SelectedItem is not ListViewItem item) return;
+        commitPreview?.Cancel();
+        using var req = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        commitPreview = req;
+        CommitDiffLines.ItemsSource = null;
+        CommitDiffScroll.ChangeView(0, 0, null, true);
+        CommitDiffHint.Text = T("正在载入…", "Loading…");
+        try
+        {
+            if (item.Tag is CompareFile cf)
+            {
+                var diff = await repo.PreviewCommitFile(commit.Hash, cf.Path, cf.OldPath, req.Token);
+                req.Token.ThrowIfCancellationRequested();
+                CommitDiffTitle.Text = cf.OldPath != null ? $"{cf.OldPath} → {cf.Path}" : cf.Path;
+                CommitDiffHint.Text = diff.Length == 0 ? T("没有可预览的差异", "No diff available") : "";
+                CommitDiffLines.ItemsSource = diff.Select(l => new LineItem(l)).ToArray();
+            }
+            else if (item.Tag is TreeEntry te)
+            {
+                var blob = await repo.ReadFileAt(commit.Hash, te.Path, token: req.Token);
+                req.Token.ThrowIfCancellationRequested();
+                CommitDiffTitle.Text = $"{te.Path}  ({FormatBytes(blob.ByteSize)})";
+                if (blob.IsBinary)
+                {
+                    CommitDiffHint.Text = T("二进制文件，无法作为文本预览", "Binary file");
+                }
+                else
+                {
+                    var lines = blob.Text.Split('\n').Take(2000)
+                        .Select((t, i) => new LineItem(new DiffLine("context", t.TrimEnd('\r'), i + 1, i + 1))).ToArray();
+                    CommitDiffHint.Text = lines.Length == 0 ? T("空文件", "Empty file") : "";
+                    CommitDiffLines.ItemsSource = lines;
+                }
+            }
+        }
+        catch (OperationCanceledException) when (req.IsCancellationRequested) { }
+        catch (Exception ex) { if (!req.IsCancellationRequested) CommitDiffHint.Text = ex.Message; }
+        finally { if (commitPreview == req) commitPreview = null; }
     }
 
     private async void ShowSelection()
@@ -211,13 +699,12 @@ public sealed partial class MainWindow : Window
         preview = null;
         Lines.ItemsSource = null;
         DiffScroll.ChangeView(0, 0, null, true);
-        var change = (Files.SelectedItem as FileItem)?.Value;
-        var commit = (History.SelectedItem as LogItem)?.Value;
-        bool history = showingHistory;
-        PreviewTitle.Text = (history ? commit?.Subject : change?.Label) ?? T("差异", "Diff");
-        if (repo == null || (history ? commit == null : change == null))
+        var change = selectedChange;
+        PreviewTitle.Text = change?.Label ?? T("差异预览", "Diff preview");
+        PreviewHistoryBtn.IsEnabled = PreviewBlameBtn.IsEnabled = change != null && !change.Conflict;
+        if (repo == null || change == null)
         {
-            PreviewHint.Text = T("选择文件或提交以查看差异", "Select a file or commit to see the diff");
+            PreviewHint.Text = T("选择左侧文件以查看差异", "Select a file to view its diff");
             return;
         }
         using var request = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
@@ -225,7 +712,7 @@ public sealed partial class MainWindow : Window
         PreviewHint.Text = T("正在载入…", "Loading…");
         try
         {
-            var lines = history ? await repo.Preview(commit!, request.Token) : await repo.Preview(change!, request.Token);
+            var lines = await repo.Preview(change, request.Token);
             request.Token.ThrowIfCancellationRequested();
             PreviewHint.Text = lines.Length == 0 ? T("没有可预览的差异", "No diff available") : "";
             Lines.ItemsSource = lines.Select(line => new LineItem(line)).ToArray();
@@ -240,25 +727,38 @@ public sealed partial class MainWindow : Window
         if (snapshot != null) UpdateActions();
     }
 
+    private void ClearMessageClicked(object sender, RoutedEventArgs args)
+    {
+        if (repo == null) return;
+        Message.Text = "";
+        ActiveProject.Draft = "";
+        Save();
+        UpdateActions();
+    }
+
     private void UpdateActions()
     {
         if (snapshot == null) return;
-        var change = (Files.SelectedItem as FileItem)?.Value;
-        StageButton.Content = change?.Staged == true ? T("取消暂存", "Unstage") : T("暂存文件", "Stage file");
+        var change = selectedChange;
+        ClearMessageBtn.IsEnabled = !busy && !string.IsNullOrEmpty(Message.Text);
+        StageButton.Content = change?.Staged == true ? T("取消暂存", "Unstage") : T("暂存", "Stage");
         StageButton.IsEnabled = !busy && change is { Conflict: false };
         int count = snapshot.Changes.Count(c => c.Staged);
         bool blocked = snapshot.Changes.Any(c => c.Staged && ActiveProject.IsProtected(c));
-        CommitButton.Content = blocked ? T("请取消暂存受保护文件", "Unstage protected files") : T($"提交全部暂存文件 ({count})", $"Commit all staged ({count})");
+        CommitButton.Content = blocked
+            ? T("请取消暂存受保护文件", "Unstage protected")
+            : T($"提交 ({count})", $"Commit ({count})");
         CommitButton.IsEnabled = !blocked && !busy && count > 0 && !string.IsNullOrWhiteSpace(Message.Text)
             && !snapshot.Changes.Any(c => c.Conflict);
     }
 
     private async void StageClicked(object sender, RoutedEventArgs args)
     {
-        if (repo == null || Files.SelectedItem is not FileItem selected) return;
+        if (repo == null || selectedChange == null) return;
+        var target = selectedChange;
         await Execute(async () =>
         {
-            await repo.ToggleStage(selected.Value);
+            await repo.ToggleStage(target);
             await Load(repo);
         });
     }
@@ -271,6 +771,7 @@ public sealed partial class MainWindow : Window
             var dialog = new ContentDialog
             {
                 XamlRoot = Shell.XamlRoot,
+                RequestedTheme = Shell.RequestedTheme,
                 Title = T("提交全部暂存文件？", "Commit all staged files?"),
                 Content = new ScrollViewer
                 {

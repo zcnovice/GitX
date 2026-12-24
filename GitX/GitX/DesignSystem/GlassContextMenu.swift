@@ -207,7 +207,7 @@ final class GlassContextMenuController {
     func show(
         content: GlassContextMenuContent,
         atScreenPoint point: NSPoint,
-        appearance: NSAppearance?,
+        owner: NSWindow?,
         colorScheme: ColorScheme,
         language: AppLanguage,
         onDismiss: (() -> Void)? = nil
@@ -233,14 +233,14 @@ final class GlassContextMenuController {
             shadowInset: shadowInset,
             visibleFrame: visibleFrame
         )
-        presentPanel(hostingView: hostingView, frame: frame, appearance: appearance)
+        presentPanel(hostingView: hostingView, frame: frame, owner: owner)
     }
 
     func show(
         content: GlassContextMenuContent,
         anchoredTo anchorRect: NSRect,
         alignTrailing: Bool = true,
-        appearance: NSAppearance?,
+        owner: NSWindow?,
         colorScheme: ColorScheme,
         language: AppLanguage,
         onDismiss: (() -> Void)? = nil
@@ -268,7 +268,41 @@ final class GlassContextMenuController {
             visibleFrame: visibleFrame,
             alignTrailing: alignTrailing
         )
-        presentPanel(hostingView: hostingView, frame: frame, appearance: appearance)
+        presentPanel(hostingView: hostingView, frame: frame, owner: owner)
+    }
+
+    func showActions<Actions: View>(
+        at point: NSPoint, owner: NSWindow?, scheme: ColorScheme, language: AppLanguage,
+        @ViewBuilder actions: () -> Actions
+    ) {
+        dismiss()
+        let visible = (screenContaining(point: point) ?? NSScreen.main)?.visibleFrame
+            ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        currentVisibleFrame = visible
+        let width: CGFloat = language.isEnglish ? 304 : 256
+        let menu = GlassMenuList(width: width, maxHeight: min(560, visible.height - 24),
+                                 dismiss: { [weak self] in self?.dismiss() }, actions: actions)
+            .background { GlassMenuTint(onPanel: true) }
+            .overlay {
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .strokeBorder(.white.opacity(scheme == .dark ? 0.16 : 0.68))
+                    .allowsHitTesting(false)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .environment(\.colorScheme, scheme)
+            .environment(\.appLanguage, language)
+            .environment(\.locale, language.locale)
+            .onGeometryChange(for: CGSize.self, of: { $0.size }) { [weak self] size in
+                self?.resizeActivePanel(to: size)
+            }
+        let host = NSHostingView(rootView: AnyView(menu))
+        host.wantsLayer = true
+        host.layer?.backgroundColor = NSColor.clear.cgColor
+        let frame = GlassContextMenuLayout.panelFrame(
+            anchorPoint: point, contentSize: fittedContentSize(for: host, targetWidth: width),
+            shadowInset: shadowInset, visibleFrame: visible
+        )
+        presentPanel(hostingView: host, frame: frame, owner: owner)
     }
 
     func dismiss() {
@@ -293,6 +327,7 @@ final class GlassContextMenuController {
             GlassContextMenuPanelView(
                 content: content,
                 cornerRadius: cornerRadius,
+                maxHeight: min(520, currentVisibleFrame.height - 34),
                 onDismiss: { [weak self] in
                     self?.dismiss()
                 },
@@ -334,13 +369,14 @@ final class GlassContextMenuController {
         }
     }
 
-    private func presentPanel(hostingView: NSHostingView<AnyView>, frame: NSRect, appearance: NSAppearance?) {
+    private func presentPanel(hostingView: NSHostingView<AnyView>, frame: NSRect, owner: NSWindow?) {
         let newPanel = GlassContextMenuPanel(
             contentRect: frame,
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
         )
+        newPanel.worksWhenModal = true
         newPanel.isOpaque = false
         newPanel.backgroundColor = .clear
         newPanel.hasShadow = true
@@ -348,7 +384,7 @@ final class GlassContextMenuController {
         newPanel.isMovable = false
         newPanel.hidesOnDeactivate = true
         newPanel.collectionBehavior = [.transient, .moveToActiveSpace, .ignoresCycle]
-        newPanel.appearance = appearance
+        newPanel.appearance = owner?.effectiveAppearance
 
         let container = NSVisualEffectView(frame: NSRect(origin: .zero, size: frame.size))
         container.autoresizingMask = [.width, .height]
@@ -378,16 +414,24 @@ final class GlassContextMenuController {
         }
 
         panel = newPanel
-        installMonitors()
+        installMonitors(for: newPanel, owner: owner)
     }
 
-    private func installMonitors() {
+    private func installMonitors(for panel: NSPanel, owner: NSWindow?) {
         removeMonitors()
 
         localEventMonitor = NSEvent.addLocalMonitorForEvents(
-            matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown]
+            matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown, .scrollWheel]
         ) { [weak self] event in
             guard let self, let panel = self.panel else { return event }
+
+            if event.type == .scrollWheel {
+                // Keep long menus scrollable, but don't leave them floating over a moved row.
+                if event.window !== panel && event.momentumPhase.isEmpty {
+                    self.dismiss()
+                }
+                return event
+            }
 
             if event.type == .keyDown {
                 if event.keyCode == 53 { // Escape
@@ -412,49 +456,30 @@ final class GlassContextMenuController {
             return event
         }
 
+        // Notifications queued for a previous menu must not dismiss a replacement.
+        let dismissPresentedMenu: @Sendable () -> Void = { [weak self, weak panel] in
+            Task { @MainActor [weak self, weak panel] in
+                guard let panel, self?.panel === panel else { return }
+                self?.dismiss()
+            }
+        }
         globalEventMonitor = NSEvent.addGlobalMonitorForEvents(
             matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]
-        ) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.dismiss()
-            }
-        }
+        ) { _ in dismissPresentedMenu() }
 
         let nc = NotificationCenter.default
-        let resignObserver = nc.addObserver(
-            forName: NSApplication.didResignActiveNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.dismiss()
+        notificationObservers.append(nc.addObserver(
+            forName: NSApplication.didResignActiveNotification, object: NSApp, queue: .main
+        ) { _ in dismissPresentedMenu() })
+        if let owner {
+            for name in [NSWindow.didMoveNotification, NSWindow.didResizeNotification,
+                         NSWindow.willCloseNotification, NSWindow.didMiniaturizeNotification,
+                         NSWindow.willBeginSheetNotification] {
+                notificationObservers.append(nc.addObserver(
+                    forName: name, object: owner, queue: .main
+                ) { _ in dismissPresentedMenu() })
             }
         }
-        let resizeObserver = nc.addObserver(
-            forName: NSWindow.didResizeNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] note in
-            Task { @MainActor [weak self] in
-                guard let self, let activePanel = self.panel else { return }
-                if let win = note.object as? NSWindow, win !== activePanel {
-                    self.dismiss()
-                }
-            }
-        }
-        let moveObserver = nc.addObserver(
-            forName: NSWindow.didMoveNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] note in
-            Task { @MainActor [weak self] in
-                guard let self, let activePanel = self.panel else { return }
-                if let win = note.object as? NSWindow, win !== activePanel {
-                    self.dismiss()
-                }
-            }
-        }
-        notificationObservers = [resignObserver, resizeObserver, moveObserver]
     }
 
     private func removeMonitors() {
@@ -505,6 +530,7 @@ private final class GlassContextMenuPanel: NSPanel {
 private struct GlassContextMenuPanelView: View {
     let content: GlassContextMenuContent
     let cornerRadius: CGFloat
+    let maxHeight: CGFloat
     let onDismiss: () -> Void
     let onContentSizeChange: (NSSize) -> Void
 
@@ -548,17 +574,10 @@ private struct GlassContextMenuPanelView: View {
                 }
             }
         }
+        .glassMenuScrollLimit(maxHeight)
         .padding(7)
         .frame(width: content.width, alignment: .leading)
-        .fixedSize(horizontal: false, vertical: true)
-        .background {
-            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .fill(
-                    scheme == .dark
-                        ? Color(hex: 0x161A24).opacity(0.76)
-                        : Color.white.opacity(0.74)
-                )
-        }
+        .background { GlassMenuTint(onPanel: true) }
         .overlay {
             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                 .strokeBorder(
@@ -689,7 +708,9 @@ private struct GlassContextMenuActionRow: View {
                             ? (isHovered ? Color(hex: 0xEF4444) : Color(hex: 0xEF4444).opacity(0.9))
                             : Color.primary
                     )
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .truncationMode(.middle)
+                    .multilineTextAlignment(.leading)
 
                 Spacer(minLength: 6)
 
@@ -702,14 +723,7 @@ private struct GlassContextMenuActionRow: View {
             .padding(.horizontal, 7)
             .padding(.vertical, 5.5)
             .background {
-                if isHovered && !item.isDisabled {
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .fill(
-                            item.isDestructive
-                                ? Color(hex: 0xEF4444).opacity(scheme == .dark ? 0.18 : 0.10)
-                                : GitXTheme.subtleFill(scheme: scheme)
-                        )
-                }
+                GlassMenuHighlight(hovered: isHovered && !item.isDisabled, destructive: item.isDestructive)
             }
             .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
             .opacity(item.isDisabled ? 0.42 : 1.0)
@@ -751,7 +765,9 @@ private struct GlassContextMenuSubmenuSection: View {
                     Text(submenu.title)
                         .font(.system(size: 12.5, weight: .medium))
                         .foregroundStyle(.primary)
-                        .lineLimit(1)
+                        .lineLimit(2)
+                        .truncationMode(.middle)
+                        .multilineTextAlignment(.leading)
 
                     Spacer(minLength: 4)
 
@@ -770,10 +786,7 @@ private struct GlassContextMenuSubmenuSection: View {
                 .padding(.horizontal, 7)
                 .padding(.vertical, 5.5)
                 .background {
-                    if isHovered || isExpanded {
-                        RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            .fill(GitXTheme.subtleFill(scheme: scheme))
-                    }
+                    GlassMenuHighlight(hovered: isHovered, selected: isExpanded)
                 }
                 .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
             }
@@ -792,14 +805,7 @@ private struct GlassContextMenuSubmenuSection: View {
                     }
                 }
                 .padding(5)
-                .background(
-                    GitXTheme.subtleFill(scheme: scheme),
-                    in: RoundedRectangle(cornerRadius: 10, style: .continuous)
-                )
-                .overlay {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .strokeBorder(GitXTheme.cardBorder(scheme: scheme), lineWidth: 1)
-                }
+                .glassFieldSurface()
                 .padding(.horizontal, 4)
                 .padding(.vertical, 2)
                 .transition(.opacity.combined(with: .move(edge: .top)))
@@ -829,7 +835,6 @@ private struct GlassContextMenuSubmenuOptionRow: View {
     let option: GlassMenuSubmenuOption
     let onTrigger: () -> Void
 
-    @Environment(\.colorScheme) private var scheme
     @State private var isHovered = false
 
     var body: some View {
@@ -850,7 +855,9 @@ private struct GlassContextMenuSubmenuOptionRow: View {
                 Text(option.title)
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(.primary)
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .truncationMode(.middle)
+                    .multilineTextAlignment(.leading)
 
                 Spacer(minLength: 4)
 
@@ -863,10 +870,7 @@ private struct GlassContextMenuSubmenuOptionRow: View {
             .padding(.horizontal, 7)
             .padding(.vertical, 5)
             .background {
-                if isHovered {
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(scheme == .dark ? Color.white.opacity(0.11) : Color.white.opacity(0.92))
-                }
+                GlassMenuHighlight(hovered: isHovered)
             }
             .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
         }
@@ -878,7 +882,7 @@ private struct GlassContextMenuSubmenuOptionRow: View {
 // MARK: - Non-Intrusive Right-Click Catcher
 
 private struct RightClickCatcherRepresentable: NSViewRepresentable {
-    let onRightClick: (NSPoint, NSAppearance?) -> Void
+    let onRightClick: (NSPoint, NSWindow?) -> Void
 
     func makeNSView(context: Context) -> RightClickCatcherNSView {
         let view = RightClickCatcherNSView()
@@ -892,7 +896,7 @@ private struct RightClickCatcherRepresentable: NSViewRepresentable {
 }
 
 private final class RightClickCatcherNSView: NSView {
-    var onRightClick: ((NSPoint, NSAppearance?) -> Void)?
+    var onRightClick: ((NSPoint, NSWindow?) -> Void)?
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         guard let event = NSApp.currentEvent else { return nil }
@@ -903,12 +907,12 @@ private final class RightClickCatcherNSView: NSView {
     }
 
     override func rightMouseDown(with event: NSEvent) {
-        onRightClick?(NSEvent.mouseLocation, window?.effectiveAppearance ?? effectiveAppearance)
+        onRightClick?(NSEvent.mouseLocation, window)
     }
 
     override func mouseDown(with event: NSEvent) {
         if event.modifierFlags.contains(.control) {
-            onRightClick?(NSEvent.mouseLocation, window?.effectiveAppearance ?? effectiveAppearance)
+            onRightClick?(NSEvent.mouseLocation, window)
         } else {
             super.mouseDown(with: event)
         }
@@ -923,12 +927,12 @@ private struct GlassContextMenuModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content.overlay {
-            RightClickCatcherRepresentable { screenPoint, appearance in
+            RightClickCatcherRepresentable { screenPoint, owner in
                 let menuContent = contentBuilder()
                 GlassContextMenuController.shared.show(
                     content: menuContent,
                     atScreenPoint: screenPoint,
-                    appearance: appearance,
+                    owner: owner,
                     colorScheme: scheme,
                     language: lang
                 )
@@ -937,7 +941,27 @@ private struct GlassContextMenuModifier: ViewModifier {
     }
 }
 
+private struct GlassActionsModifier<Actions: View>: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.appLanguage) private var lang
+    @ViewBuilder let actions: () -> Actions
+
+    func body(content: Content) -> some View {
+        content.overlay {
+            RightClickCatcherRepresentable { point, owner in
+                GlassContextMenuController.shared.showActions(
+                    at: point, owner: owner, scheme: scheme, language: lang, actions: actions
+                )
+            }
+        }
+    }
+}
+
 extension View {
+    func glassActions<Actions: View>(@ViewBuilder _ actions: @escaping () -> Actions) -> some View {
+        modifier(GlassActionsModifier(actions: actions))
+    }
+
     func glassContextMenu(_ content: @escaping () -> GlassContextMenuContent) -> some View {
         modifier(GlassContextMenuModifier(contentBuilder: content))
     }
@@ -964,6 +988,7 @@ struct GlassMenuAnchorButton<Label: View>: View {
                 return
             }
             let menuContent = content()
+            guard !menuContent.entries.isEmpty else { return }
             isOpen = true
             if let anchorView, let window = anchorView.window {
                 let rectInWindow = anchorView.convert(anchorView.bounds, to: nil)
@@ -972,7 +997,7 @@ struct GlassMenuAnchorButton<Label: View>: View {
                     content: menuContent,
                     anchoredTo: rectOnScreen,
                     alignTrailing: alignTrailing,
-                    appearance: window.effectiveAppearance,
+                    owner: window,
                     colorScheme: scheme,
                     language: lang
                 ) {
@@ -982,7 +1007,7 @@ struct GlassMenuAnchorButton<Label: View>: View {
                 GlassContextMenuController.shared.show(
                     content: menuContent,
                     atScreenPoint: NSEvent.mouseLocation,
-                    appearance: NSApp.keyWindow?.effectiveAppearance,
+                    owner: NSApp.keyWindow,
                     colorScheme: scheme,
                     language: lang
                 ) {

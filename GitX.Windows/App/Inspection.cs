@@ -7,6 +7,18 @@ public sealed partial class MainWindow
 {
     private void ShowDiffInPreview(string title, DiffLine[] lines)
     {
+        if (topMode == "workspace" && workspaceTab == "history")
+        {
+            commitPreview?.Cancel();
+            commitPreview = null;
+            CommitDiffScroll.ChangeView(0, 0, null, true);
+            CommitDiffTitle.Text = title;
+            CommitDiffHint.Text = lines.Length == 0 ? T("没有可预览的差异", "No diff available") : "";
+            CommitDiffLines.ItemsSource = lines.Select(line => new LineItem(line)).ToArray();
+            return;
+        }
+        SetTopMode("workspace");
+        SetWorkspaceTab("changes");
         preview?.Cancel();
         preview = null;
         DiffScroll.ChangeView(0, 0, null, true);
@@ -37,7 +49,7 @@ public sealed partial class MainWindow
 
     private async Task<string?> PickInspectPath()
     {
-        if (!showingHistory && Files.SelectedItem is FileItem item) return item.Value.Path;
+        if (!showingHistory && selectedChange != null) return selectedChange.Path;
         var entries = await repo!.Tree("HEAD", lifetime.Token);
         if (entries.Length == 0) { Notice.Text = T("HEAD 没有可追溯文件", "No tracked files in HEAD"); return null; }
         var query = new TextBox { PlaceholderText = T("搜索文件路径", "Filter file paths") };

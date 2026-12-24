@@ -455,7 +455,8 @@ struct FileInspectorSheet: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .background(GitXTheme.canvasBackground(scheme: scheme))
+        .background { GlassMenuTint().ignoresSafeArea() }
+        .presentationBackground(.ultraThinMaterial)
         .frame(minWidth: 960, idealWidth: 1120, minHeight: 620, idealHeight: 700)
         .sheet(item: $confirmRestoreDialog) { data in
             GlassConfirmSheet(data: data)

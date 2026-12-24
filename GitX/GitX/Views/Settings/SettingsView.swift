@@ -12,16 +12,8 @@ struct SettingsView: View {
     @State private var testResultText: String?
     @State private var testSucceeded = false
     @State private var isTestingAI = false
-    @State private var availableModels: [String] = []
-    @State private var isLoadingModels = false
-    @State private var modelListError: String?
+    @State private var modelList = AIModelList()
     @State private var modelRefresh = 0
-    @State private var needsModelRefresh = false
-
-    private var modelAccount: [String] {
-        [store.settings.aiConfig.baseURL, store.settings.aiConfig.apiKey]
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-    }
 
     private enum SettingsTab: String, CaseIterable, Identifiable {
         case general
@@ -106,13 +98,8 @@ struct SettingsView: View {
         .frame(width: 620, height: 520)
         .background(SettingsWindowConfigurator(themeMode: store.settings.themeMode))
         .animation(.spring(response: 0.28, dampingFraction: 0.86), value: selectedTab)
-        .onChange(of: modelAccount) { _, _ in
-            availableModels = []
-            modelListError = nil
-            needsModelRefresh = true
+        .onChange(of: store.settings.aiConfig) { _, _ in
             testResultText = nil
-            store.settings.aiConfig.model = ""
-            store.saveSettings()
         }
         .task {
             gitPathText = await GitRunner.shared.gitPath ?? ""
@@ -474,7 +461,8 @@ struct SettingsView: View {
 
     private var aiContent: some View {
         @Bindable var bindableStore = store
-        let aiTint = Color(hex: 0x8A63F2)
+        let aiTint = GitXTheme.accentColor(for: 5)
+        let request = AIModelRequest(store.settings.aiConfig, refresh: modelRefresh)
 
         return VStack(alignment: .leading, spacing: 14) {
             // Card 1: AI Commit Message Generation
@@ -495,6 +483,8 @@ struct SettingsView: View {
                         }
                 }
 
+                AIProfileRow()
+
                 // Service Preset Row
                 HStack(spacing: 12) {
                     Text(lang.t("服务预设", "Provider Preset"))
@@ -507,8 +497,9 @@ struct SettingsView: View {
                             get: { store.settings.aiConfig.preset },
                             set: { newPreset in
                                 withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                                    guard store.settings.aiConfig.preset != newPreset else { return }
                                     store.settings.aiConfig.preset = newPreset
-                                    store.settings.aiConfig.baseURL = newPreset.defaultBaseURL
+                                    store.settings.aiConfig.editBaseURL(newPreset == .custom ? "" : newPreset.defaultBaseURL)
                                     store.saveSettings()
                                 }
                             }
@@ -523,64 +514,36 @@ struct SettingsView: View {
                 // Styled Input Fields
                 VStack(spacing: 10) {
                     SettingsInputRow(label: "Base URL") {
-                        TextField("http://localhost:11434/v1", text: $bindableStore.settings.aiConfig.baseURL)
+                        TextField("http://localhost:11434/v1", text: Binding(
+                            get: { store.settings.aiConfig.baseURL },
+                            set: { store.settings.aiConfig.editBaseURL($0); store.saveSettings() }
+                        ))
                             .textFieldStyle(.plain)
                             .font(.system(size: 12, design: .monospaced))
-                            .onChange(of: store.settings.aiConfig.baseURL) { _, _ in store.saveSettings() }
                     }
 
                     SettingsInputRow(label: "API Key") {
                         SecureField(
                             lang.t("Ollama 本地可留空", "Optional for local Ollama"),
-                            text: $bindableStore.settings.aiConfig.apiKey
+                            text: Binding(
+                                get: { store.settings.aiConfig.apiKey },
+                                set: { store.settings.aiConfig.editAPIKey($0); store.saveSettings() }
+                            )
                         )
                         .textFieldStyle(.plain)
                         .font(.system(size: 12, design: .monospaced))
-                        .onChange(of: store.settings.aiConfig.apiKey) { _, _ in store.saveSettings() }
                     }
 
-                    SettingsInputRow(label: lang.t("模型", "Model")) {
-                        HStack(spacing: 8) {
-                            Picker(lang.t("模型", "Model"), selection: Binding(
-                                get: { availableModels.contains(store.settings.aiConfig.model) ? store.settings.aiConfig.model : "" },
-                                set: { store.settings.aiConfig.model = $0 }
-                            )) {
-                                Text(lang.t("请选择模型", "Select a model")).tag("")
-                                ForEach(availableModels, id: \.self) { model in
-                                    Text(verbatim: model).tag(model)
-                                }
-                            }
-                            .labelsHidden()
-                            .pickerStyle(.menu)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .disabled(isLoadingModels || availableModels.isEmpty)
-                            .onChange(of: store.settings.aiConfig.model) { _, _ in
-                                testResultText = nil
-                                store.saveSettings()
-                            }
-
-                            if isLoadingModels {
-                                ProgressView().controlSize(.small)
-                            } else {
-                                Button {
-                                    needsModelRefresh = false
-                                    modelRefresh += 1
-                                } label: {
-                                    Label(lang.t("刷新模型", "Refresh models"), systemImage: "arrow.clockwise")
-                                        .labelStyle(.iconOnly)
-                                }
-                                .help(lang.t("刷新模型", "Refresh models"))
-                            }
-                        }
+                    AIModelRow(selection: Binding(
+                        get: { store.settings.aiConfig.model },
+                        set: { store.settings.aiConfig.model = $0; store.saveSettings() }
+                    ), list: modelList) {
+                        modelRefresh += 1
                     }
                 }
 
-                if let modelListError {
-                    aiErrorDetails(modelListError)
-                } else if needsModelRefresh {
-                    Text(lang.t("配置已更改，请刷新模型列表。", "Configuration changed. Refresh the model list."))
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
+                if let error = modelList.error {
+                    aiErrorDetails(error)
                 }
 
                 cardDivider
@@ -604,7 +567,7 @@ struct SettingsView: View {
                         }
                     }
                     .buttonStyle(GlassPrimaryButtonStyle(accentIndex: 5, size: .regular))
-                    .disabled(isTestingAI || isLoadingModels || !availableModels.contains(store.settings.aiConfig.model))
+                    .disabled(isTestingAI || store.settings.aiConfig.model.isEmpty || store.settings.aiConfig.validEndpoint == nil)
 
                     if testSucceeded, let testResultText {
                         StatusBadgePill(
@@ -646,19 +609,15 @@ struct SettingsView: View {
                     .scrollContentBackground(.hidden)
                     .frame(height: 132)
                     .padding(10)
-                    .background(GitXTheme.subtleFill(scheme: scheme), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .strokeBorder(GitXTheme.cardBorder(scheme: scheme), lineWidth: 1)
-                    }
+                    .glassFieldSurface()
                     .onChange(of: store.settings.aiConfig.systemPrompt) { _, _ in
                         store.saveSettings()
                     }
             }
             .glassCard(cornerRadius: 18, padding: 16)
         }
-        .task(id: modelAccount + [String(modelRefresh)]) {
-            await loadModels()
+        .task(id: request) {
+            await modelList.load(request)
         }
     }
 
@@ -677,34 +636,6 @@ struct SettingsView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(10)
         .background(Color(hex: 0xEF4444).opacity(0.13), in: RoundedRectangle(cornerRadius: 10))
-    }
-
-    private func loadModels() async {
-        isLoadingModels = false
-        guard !Task.isCancelled, !needsModelRefresh else { return }
-        let account = modelAccount
-        let config = store.settings.aiConfig
-        isLoadingModels = true
-        modelListError = nil
-        defer {
-            if !Task.isCancelled, account == modelAccount { isLoadingModels = false }
-        }
-        do {
-            let models = try await AICommitService.listModels(config: config)
-            guard !Task.isCancelled, account == modelAccount else { return }
-            availableModels = models
-            if !models.contains(store.settings.aiConfig.model) {
-                store.settings.aiConfig.model = ""
-                store.saveSettings()
-            }
-            if models.isEmpty {
-                modelListError = lang.t("当前账号未返回可选模型。", "No models were returned for this account.")
-            }
-        } catch {
-            guard !Task.isCancelled, account == modelAccount else { return }
-            availableModels = []
-            modelListError = lang.t("加载模型失败：\(error.localizedDescription)", "Failed to load models: \(error.localizedDescription)")
-        }
     }
 
     private var cardDivider: some View {
@@ -789,11 +720,7 @@ private struct SettingsInputRow<Field: View>: View {
             field
                 .padding(.horizontal, 10)
                 .padding(.vertical, 7)
-                .background(GitXTheme.subtleFill(scheme: scheme), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .strokeBorder(GitXTheme.cardBorder(scheme: scheme), lineWidth: 1)
-                }
+                .glassFieldSurface()
         }
     }
 }

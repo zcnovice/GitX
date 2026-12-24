@@ -5,7 +5,6 @@ struct UpdateSheet: View {
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @Environment(\.appLanguage) private var lang
-    @Environment(\.colorScheme) private var scheme
 
     private var updater: AppUpdater { store.updater }
 
@@ -197,14 +196,7 @@ struct UpdateSheet: View {
                             .padding(15)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(
-                        GitXTheme.subtleFill(scheme: scheme),
-                        in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    )
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .strokeBorder(GitXTheme.cardBorder(scheme: scheme), lineWidth: 1)
-                    }
+                    .glassFieldSurface(cornerRadius: 12)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

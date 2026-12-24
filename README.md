@@ -295,6 +295,8 @@ GitX/
 
 | Version | Highlights |
 | :--- | :--- |
+| **[v0.2.0](CHANGELOG.md#020---2026-12-24)** | Named AI profiles, dynamic `/models` picker with error redaction, auto-detected editors/terminals, clear commit draft & unified glass menus (macOS & Windows) |
+| **[v0.1.6](CHANGELOG.md#016---2026-12-24)** | Windows WinUI 3 UI overhaul aligned with macOS: Bezier commit graph, dual-pane compare, collapsible changelists & context menus, card sheets, checkbox repo import, Settings center & updater fixes |
 | **[v0.1.5](CHANGELOG.md#015---2026-12-23)** | Unified branch/revision compare, `⌘`-click inline compare, pinned compare base, File History (`--follow`), virtualized Git Blame & historical file tree |
 | **[v0.1.4](CHANGELOG.md#014---2026-12-23)** | Markdown-rendered release notes in updater and hardened upgrade/restart recovery |
 | **[v0.1.3](CHANGELOG.md#013---2026-12-23)** | Git Worktree management, visual conflict resolution (`diff3`), operation banners & universal binary builds |

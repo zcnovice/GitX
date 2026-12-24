@@ -49,8 +49,8 @@ struct BlameTableView: NSViewRepresentable {
         tableView.copyHandler = { [weak coordinator = context.coordinator] in
             coordinator?.copyLine(at: tableView.selectedRow)
         }
-        tableView.menuProvider = { [weak coordinator = context.coordinator] row in
-            coordinator?.buildContextMenu(for: row)
+        tableView.presentMenu = { [weak coordinator = context.coordinator] row, point in
+            coordinator?.showContextMenu(for: row, at: point)
         }
 
         scrollView.documentView = tableView
@@ -246,74 +246,31 @@ struct BlameTableView: NSViewRepresentable {
             NSPasteboard.general.setString(lines[row].content, forType: .string)
         }
 
-        func buildContextMenu(for row: Int) -> NSMenu? {
-            guard row >= 0 && row < lines.count else { return nil }
+        @MainActor
+        func showContextMenu(for row: Int, at point: NSPoint) {
+            guard lines.indices.contains(row) else { return }
             let line = lines[row]
-            let menu = NSMenu()
-
-            let copyCode = NSMenuItem(
-                title: language.t("复制代码行", "Copy Code Line"),
-                action: #selector(handleCopyCode(_:)),
-                keyEquivalent: ""
-            )
-            copyCode.target = self
-            copyCode.representedObject = line.content
-            menu.addItem(copyCode)
-
-            if !line.isUncommitted {
-                let copyHash = NSMenuItem(
-                    title: language.t("复制 Commit Hash (\(line.shortHash))", "Copy Commit Hash (\(line.shortHash))"),
-                    action: #selector(handleCopyHash(_:)),
-                    keyEquivalent: ""
-                )
-                copyHash.target = self
-                copyHash.representedObject = line.commitHash
-                menu.addItem(copyHash)
-
-                menu.addItem(.separator())
-
-                let navItem = NSMenuItem(
-                    title: language.t("在提交历史中定位", "Show in Commit History"),
-                    action: #selector(handleNavigateCommit(_:)),
-                    keyEquivalent: ""
-                )
-                navItem.target = self
-                navItem.representedObject = line.commitHash
-                menu.addItem(navItem)
-
-                if line.previousCommitHash != nil {
-                    let prevItem = NSMenuItem(
-                        title: language.t("追溯前一次修改 (Blame Previous)", "Blame Previous Revision"),
-                        action: #selector(handleBlamePrevious(_:)),
-                        keyEquivalent: ""
-                    )
-                    prevItem.target = self
-                    prevItem.representedObject = row
-                    menu.addItem(prevItem)
+            GlassContextMenuController.shared.showActions(
+                at: point, owner: tableView?.window,
+                scheme: isDark ? .dark : .light, language: language
+            ) {
+                Button(language.t("复制代码行", "Copy Code Line"), systemImage: "doc.on.doc") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(line.content, forType: .string)
+                }
+                if !line.isUncommitted {
+                    Button(language.t("复制 Commit Hash (\(line.shortHash))", "Copy Commit Hash (\(line.shortHash))"),
+                           systemImage: "number") { [weak self] in self?.onCopyHash?(line.commitHash) }
+                    Divider()
+                    Button(language.t("在提交历史中定位", "Show in Commit History"), systemImage: "clock.arrow.circlepath") {
+                        [weak self] in self?.onNavigateCommit?(line.commitHash)
+                    }
+                    if line.previousCommitHash != nil {
+                        Button(language.t("追溯前一次修改 (Blame Previous)", "Blame Previous Revision"),
+                               systemImage: "arrow.uturn.backward") { [weak self] in self?.onBlamePrevious?(line) }
+                    }
                 }
             }
-            return menu
-        }
-
-        @objc private func handleCopyCode(_ sender: NSMenuItem) {
-            guard let text = sender.representedObject as? String else { return }
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(text, forType: .string)
-        }
-
-        @objc private func handleCopyHash(_ sender: NSMenuItem) {
-            guard let hash = sender.representedObject as? String else { return }
-            onCopyHash?(hash)
-        }
-
-        @objc private func handleNavigateCommit(_ sender: NSMenuItem) {
-            guard let hash = sender.representedObject as? String else { return }
-            onNavigateCommit?(hash)
-        }
-
-        @objc private func handleBlamePrevious(_ sender: NSMenuItem) {
-            guard let row = sender.representedObject as? Int, row >= 0 && row < lines.count else { return }
-            onBlamePrevious?(lines[row])
         }
     }
 }
@@ -347,7 +304,7 @@ private enum BlameMetrics {
 
 private final class BlameNSTableView: NSTableView {
     var copyHandler: (() -> Void)?
-    var menuProvider: ((Int) -> NSMenu?)?
+    var presentMenu: ((Int, NSPoint) -> Void)?
 
     @objc func copy(_ sender: Any?) {
         copyHandler?()
@@ -365,7 +322,8 @@ private final class BlameNSTableView: NSTableView {
         let row = self.row(at: point)
         guard row >= 0 else { return nil }
         selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
-        return menuProvider?(row)
+        presentMenu?(row, NSEvent.mouseLocation)
+        return nil
     }
 }
 

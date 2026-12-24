@@ -7,6 +7,105 @@
             <ResourceDictionary.MergedDictionaries>
                 <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
             </ResourceDictionary.MergedDictionaries>
+            <Color x:Key="SystemAccentColor">#FF3B82F6</Color>
+            <Color x:Key="SystemAccentColorLight1">#FF60A5FA</Color>
+            <Color x:Key="SystemAccentColorLight2">#FF93C5FD</Color>
+            <Color x:Key="SystemAccentColorLight3">#FFBFDBFE</Color>
+            <Color x:Key="SystemAccentColorDark1">#FF2563EB</Color>
+            <Color x:Key="SystemAccentColorDark2">#FF1D4ED8</Color>
+            <Color x:Key="SystemAccentColorDark3">#FF1E40AF</Color>
+            <ResourceDictionary.ThemeDictionaries>
+                <ResourceDictionary x:Key="Light">
+                    <SolidColorBrush x:Key="GitXCanvasBrush" Color="#FFF4F6FA" />
+                    <SolidColorBrush x:Key="GitXSidebarBrush" Color="#FFFAFBFD" />
+                    <SolidColorBrush x:Key="GitXCardBrush" Color="#F8FFFFFF" />
+                    <SolidColorBrush x:Key="GitXPillBrush" Color="#FFEDF0F7" />
+                    <SolidColorBrush x:Key="GitXSurfaceHoverBrush" Color="#FFE4E9F4" />
+                    <SolidColorBrush x:Key="GitXBorderBrush" Color="#16000000" />
+                    <SolidColorBrush x:Key="GitXSubtleBorderBrush" Color="#10000000" />
+                    <SolidColorBrush x:Key="GitXTextPrimaryBrush" Color="#FF181C26" />
+                    <SolidColorBrush x:Key="GitXTextSecondaryBrush" Color="#FF6B7280" />
+                    <SolidColorBrush x:Key="GitXAccentBrush" Color="#FF3B82F6" />
+                    <SolidColorBrush x:Key="GitXAccentSoftBrush" Color="#1F3B82F6" />
+                    <SolidColorBrush x:Key="GitXBrandDotBrush" Color="#FFF06A4E" />
+                    <SolidColorBrush x:Key="GitXSuccessBrush" Color="#FF059669" />
+                    <SolidColorBrush x:Key="GitXSuccessSoftBrush" Color="#1F10B981" />
+                    <SolidColorBrush x:Key="GitXWarnBrush" Color="#FFD94E3B" />
+                    <SolidColorBrush x:Key="GitXWarnSoftBrush" Color="#1FF06A4E" />
+                    <SolidColorBrush x:Key="GitXDangerBrush" Color="#FFDC2626" />
+                    <SolidColorBrush x:Key="GitXDangerSoftBrush" Color="#1FEF4444" />
+                    <SolidColorBrush x:Key="AccentFillColorDefaultBrush" Color="#FF3B82F6" />
+                    <SolidColorBrush x:Key="AccentFillColorSecondaryBrush" Color="#FF2563EB" />
+                    <SolidColorBrush x:Key="AccentFillColorTertiaryBrush" Color="#FF1D4ED8" />
+                    <SolidColorBrush x:Key="AccentTextFillColorPrimaryBrush" Color="#FF2563EB" />
+                    <SolidColorBrush x:Key="TextControlBackground" Color="#FFFFFFFF" />
+                    <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="#FFFFFFFF" />
+                    <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#FFFFFFFF" />
+                    <SolidColorBrush x:Key="TextControlBorderBrush" Color="#18000000" />
+                    <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="#28000000" />
+                    <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="#FF3B82F6" />
+                    <SolidColorBrush x:Key="TextControlElevationBorderBrush" Color="#18000000" />
+                    <SolidColorBrush x:Key="TextControlElevationBorderFocusedBrush" Color="#FF3B82F6" />
+                    <SolidColorBrush x:Key="ListViewItemSelectionIndicatorBrush" Color="#FF3B82F6" />
+                    <SolidColorBrush x:Key="ListViewItemSelectionIndicatorPointerOverBrush" Color="#FF2563EB" />
+                    <SolidColorBrush x:Key="ListViewItemSelectionIndicatorPressedBrush" Color="#FF1D4ED8" />
+                    <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillChecked" Color="#FF3B82F6" />
+                    <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillCheckedPointerOver" Color="#FF2563EB" />
+                    <SolidColorBrush x:Key="CheckBoxCheckBorderBrushChecked" Color="#FF3B82F6" />
+                    <SolidColorBrush x:Key="CheckBoxCheckBorderBrushCheckedPointerOver" Color="#FF2563EB" />
+                    <SolidColorBrush x:Key="ToggleSwitchFillOn" Color="#FF3B82F6" />
+                    <SolidColorBrush x:Key="ToggleSwitchFillOnPointerOver" Color="#FF2563EB" />
+                    <SolidColorBrush x:Key="ToggleSwitchFillOnPressed" Color="#FF1D4ED8" />
+                    <SolidColorBrush x:Key="ToggleSwitchStrokeOn" Color="#FF3B82F6" />
+                    <SolidColorBrush x:Key="ToggleSwitchStrokeOnPointerOver" Color="#FF2563EB" />
+                    <SolidColorBrush x:Key="ToggleSwitchStrokeOnPressed" Color="#FF1D4ED8" />
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="Dark">
+                    <SolidColorBrush x:Key="GitXCanvasBrush" Color="#FF0C0E14" />
+                    <SolidColorBrush x:Key="GitXSidebarBrush" Color="#FF11141C" />
+                    <SolidColorBrush x:Key="GitXCardBrush" Color="#F0161A24" />
+                    <SolidColorBrush x:Key="GitXPillBrush" Color="#FF1D2230" />
+                    <SolidColorBrush x:Key="GitXSurfaceHoverBrush" Color="#FF262D3F" />
+                    <SolidColorBrush x:Key="GitXBorderBrush" Color="#1FFFFFFF" />
+                    <SolidColorBrush x:Key="GitXSubtleBorderBrush" Color="#14FFFFFF" />
+                    <SolidColorBrush x:Key="GitXTextPrimaryBrush" Color="#FFF3F4F6" />
+                    <SolidColorBrush x:Key="GitXTextSecondaryBrush" Color="#FF9CA3AF" />
+                    <SolidColorBrush x:Key="GitXAccentBrush" Color="#FF4A8EF7" />
+                    <SolidColorBrush x:Key="GitXAccentSoftBrush" Color="#2E4A8EF7" />
+                    <SolidColorBrush x:Key="GitXBrandDotBrush" Color="#FFF06A4E" />
+                    <SolidColorBrush x:Key="GitXSuccessBrush" Color="#FF34D399" />
+                    <SolidColorBrush x:Key="GitXSuccessSoftBrush" Color="#2B10B981" />
+                    <SolidColorBrush x:Key="GitXWarnBrush" Color="#FFFB923C" />
+                    <SolidColorBrush x:Key="GitXWarnSoftBrush" Color="#2BF06A4E" />
+                    <SolidColorBrush x:Key="GitXDangerBrush" Color="#FFEF4444" />
+                    <SolidColorBrush x:Key="GitXDangerSoftBrush" Color="#2BEF4444" />
+                    <SolidColorBrush x:Key="AccentFillColorDefaultBrush" Color="#FF4A8EF7" />
+                    <SolidColorBrush x:Key="AccentFillColorSecondaryBrush" Color="#FF3B82F6" />
+                    <SolidColorBrush x:Key="AccentFillColorTertiaryBrush" Color="#FF2563EB" />
+                    <SolidColorBrush x:Key="AccentTextFillColorPrimaryBrush" Color="#FF60A5FA" />
+                    <SolidColorBrush x:Key="TextControlBackground" Color="#FF171B26" />
+                    <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="#FF1C212E" />
+                    <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#FF1A1F2B" />
+                    <SolidColorBrush x:Key="TextControlBorderBrush" Color="#22FFFFFF" />
+                    <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="#34FFFFFF" />
+                    <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="#FF4A8EF7" />
+                    <SolidColorBrush x:Key="TextControlElevationBorderBrush" Color="#22FFFFFF" />
+                    <SolidColorBrush x:Key="TextControlElevationBorderFocusedBrush" Color="#FF4A8EF7" />
+                    <SolidColorBrush x:Key="ListViewItemSelectionIndicatorBrush" Color="#FF4A8EF7" />
+                    <SolidColorBrush x:Key="ListViewItemSelectionIndicatorPointerOverBrush" Color="#FF60A5FA" />
+                    <SolidColorBrush x:Key="ListViewItemSelectionIndicatorPressedBrush" Color="#FF3B82F6" />
+                    <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillChecked" Color="#FF4A8EF7" />
+                    <SolidColorBrush x:Key="CheckBoxCheckBackgroundFillCheckedPointerOver" Color="#FF60A5FA" />
+                    <SolidColorBrush x:Key="CheckBoxCheckBorderBrushChecked" Color="#FF4A8EF7" />
+                    <SolidColorBrush x:Key="CheckBoxCheckBorderBrushCheckedPointerOver" Color="#FF60A5FA" />
+                    <SolidColorBrush x:Key="ToggleSwitchFillOn" Color="#FF4A8EF7" />
+                    <SolidColorBrush x:Key="ToggleSwitchFillOnPointerOver" Color="#FF60A5FA" />
+                    <SolidColorBrush x:Key="ToggleSwitchFillOnPressed" Color="#FF3B82F6" />
+                    <SolidColorBrush x:Key="ToggleSwitchStrokeOn" Color="#FF4A8EF7" />
+                    <SolidColorBrush x:Key="ToggleSwitchStrokeOnPointerOver" Color="#FF60A5FA" />
+                    <SolidColorBrush x:Key="ToggleSwitchStrokeOnPressed" Color="#FF3B82F6" />
+                </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
         </ResourceDictionary>
     </Application.Resources>
 </Application>

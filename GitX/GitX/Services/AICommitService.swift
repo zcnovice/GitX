@@ -80,11 +80,7 @@ enum AICommitService {
     }
 
     private static func makeRequest(config: AIConfig, resource: String) throws -> URLRequest {
-        let base = config.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard var components = URLComponents(string: base),
-              let scheme = components.scheme?.lowercased(), ["http", "https"].contains(scheme),
-              let host = components.host, !host.isEmpty,
-              components.user == nil, components.password == nil else {
+        guard var components = config.validEndpoint else {
             throw AICommitError.invalidEndpoint
         }
         var path = components.percentEncodedPath

@@ -506,11 +506,20 @@ private final class DiffTableView: NSTableView {
             selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
         }
         guard !selectedRowIndexes.isEmpty else { return nil }
-        let menu = NSMenu()
-        let copyItem = NSMenuItem(title: L10n.t("复制选中行", "Copy Selected Lines"), action: #selector(copy(_:)), keyEquivalent: "c")
-        copyItem.target = self
-        menu.addItem(copyItem)
-        return menu
+        let dark = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        GlassContextMenuController.shared.showActions(
+            at: NSEvent.mouseLocation, owner: window,
+            scheme: dark ? .dark : .light, language: L10n.current
+        ) {
+            Button { [weak self] in self?.copyHandler?() } label: {
+                HStack {
+                    Label(L10n.t("复制选中行", "Copy Selected Lines"), systemImage: "doc.on.doc")
+                    Spacer()
+                    Text("⌘C").foregroundStyle(.secondary)
+                }
+            }
+        }
+        return nil
     }
 }
 

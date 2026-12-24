@@ -437,8 +437,8 @@ private struct ActiveRepoTabChip: View {
                 isHovered = hovering
             }
         }
-        .contextMenu {
-            Button(lang.t("在新窗口中打开", "Open in New Window")) {
+        .glassActions {
+            Button(lang.t("在新窗口中打开", "Open in New Window"), systemImage: "macwindow.badge.plus") {
                 if let newId = store.detachTabToNewWindow(repo.id, from: session.id) {
                     openWindow(id: "workspace-window", value: newId)
                 } else {
@@ -449,7 +449,7 @@ private struct ActiveRepoTabChip: View {
 
             let others = store.otherWindowSessions(excluding: session.id)
             if !others.isEmpty {
-                Menu(lang.t("移动到窗口", "Move to Window")) {
+                GlassSubmenu(lang.t("移动到窗口", "Move to Window"), icon: "macwindow") {
                     ForEach(others) { target in
                         Button(target.isPrimary ? lang.t("主窗口 (\(target.displayTitle(in: store.repositories)))", "Main Window (\(target.displayTitle(in: store.repositories)))") : lang.t("窗口：\(target.displayTitle(in: store.repositories))", "Window: \(target.displayTitle(in: store.repositories))")) {
                             store.transferTab(repo.id, from: session.id, to: target.id, before: nil)
@@ -460,17 +460,17 @@ private struct ActiveRepoTabChip: View {
 
             Divider()
 
-            Button(isPinned ? lang.t("取消固定标签", "Unpin Tab") : lang.t("固定标签", "Pin Tab")) {
+            Button(isPinned ? lang.t("取消固定标签", "Unpin Tab") : lang.t("固定标签", "Pin Tab"), systemImage: isPinned ? "pin.slash" : "pin") {
                 store.togglePinTab(repo.id, in: session)
             }
             Divider()
-            Button(lang.t("关闭标签", "Close Tab")) {
+            Button(lang.t("关闭标签", "Close Tab"), systemImage: "xmark") {
                 store.closeTab(repo.id, in: session)
             }
-            Button(lang.t("关闭其他标签", "Close Other Tabs")) {
+            Button(lang.t("关闭其他标签", "Close Other Tabs"), systemImage: "rectangle.on.rectangle.slash") {
                 store.closeOtherTabs(keeping: repo.id, in: session)
             }
-            Button(lang.t("关闭全部未固定标签", "Close Unpinned Tabs")) {
+            Button(lang.t("关闭全部未固定标签", "Close Unpinned Tabs"), systemImage: "xmark.rectangle") {
                 store.closeAllUnpinnedTabs(in: session)
             }
         }
@@ -613,8 +613,9 @@ private struct TabDragGhostView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .background {
-            Capsule(style: .continuous)
-                .fill(GitXTheme.cardSurface(scheme: scheme).opacity(0.96))
+            GlassMenuTint(onPanel: true)
+                .background(.ultraThinMaterial)
+                .clipShape(Capsule(style: .continuous))
                 .overlay {
                     Capsule(style: .continuous)
                         .strokeBorder(model.accentColor.opacity(0.55), lineWidth: 1.2)

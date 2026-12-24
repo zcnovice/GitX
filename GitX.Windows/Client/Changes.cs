@@ -9,14 +9,62 @@ public sealed partial class Project
     public List<string> Lists { get; init; } = [];
     public Dictionary<string, string> Assignments { get; init; } = [];
     public Dictionary<string, string> Drafts { get; init; } = [];
+    public HashSet<string> CollapsedLists { get; init; } = [];
     public string GroupOf(Change c) => Assignments.GetValueOrDefault(c.Path)
         ?? (c.Original == null ? null : Assignments.GetValueOrDefault(c.Original)) ?? "";
     public bool IsProtected(Change c) => GroupOf(c) == Protected ||
         (c.Original != null && Assignments.GetValueOrDefault(c.Original) == Protected);
 
+    public void AddList(string name)
+    {
+        var trimmed = name.Trim();
+        if (trimmed.Length == 0 || trimmed == Protected) return;
+        if (!Lists.Contains(trimmed, StringComparer.OrdinalIgnoreCase)) Lists.Add(trimmed);
+    }
+
+    public void RenameList(string oldName, string newName)
+    {
+        var from = oldName.Trim();
+        var to = newName.Trim();
+        if (from.Length == 0 || to.Length == 0 || from == Protected || to == Protected
+            || string.Equals(from, to, StringComparison.Ordinal)) return;
+        var idx = Lists.FindIndex(x => string.Equals(x, from, StringComparison.OrdinalIgnoreCase));
+        if (idx >= 0) Lists[idx] = to;
+        else if (!Lists.Contains(to, StringComparer.OrdinalIgnoreCase)) Lists.Add(to);
+        for (int i = Lists.Count - 1; i >= 0; i--)
+            if (idx >= 0 && i != idx && string.Equals(Lists[i], to, StringComparison.OrdinalIgnoreCase))
+                Lists.RemoveAt(i);
+        foreach (var key in Assignments.Keys.ToArray())
+            if (string.Equals(Assignments[key], from, StringComparison.OrdinalIgnoreCase))
+                Assignments[key] = to;
+        var matchedDraft = Drafts.Keys.FirstOrDefault(k => string.Equals(k, from, StringComparison.OrdinalIgnoreCase));
+        if (matchedDraft != null)
+        {
+            var draftVal = Drafts[matchedDraft];
+            Drafts.Remove(matchedDraft);
+            Drafts[to] = draftVal;
+        }
+        if (CollapsedLists.RemoveWhere(k => string.Equals(k, from, StringComparison.OrdinalIgnoreCase)) > 0)
+            CollapsedLists.Add(to);
+    }
+
+    public void DeleteList(string name)
+    {
+        var target = name.Trim();
+        if (target.Length == 0 || target == Protected) return;
+        Lists.RemoveAll(x => string.Equals(x, target, StringComparison.OrdinalIgnoreCase));
+        foreach (var key in Assignments.Keys.ToArray())
+            if (string.Equals(Assignments[key], target, StringComparison.OrdinalIgnoreCase))
+                Assignments.Remove(key);
+        foreach (var key in Drafts.Keys.ToArray())
+            if (string.Equals(key, target, StringComparison.OrdinalIgnoreCase))
+                Drafts.Remove(key);
+        CollapsedLists.RemoveWhere(k => string.Equals(k, target, StringComparison.OrdinalIgnoreCase));
+    }
+
     public void Assign(Change c, string list)
     {
-        if (list.Length > 0 && list != Protected && !Lists.Contains(list)) Lists.Add(list);
+        if (list.Length > 0 && list != Protected && !Lists.Contains(list, StringComparer.OrdinalIgnoreCase)) Lists.Add(list);
         if (list == "") Assignments.Remove(c.Path);
         else Assignments[c.Path] = list;
         if (c.Code == 'R' && c.Original != null) Assignments.Remove(c.Original);

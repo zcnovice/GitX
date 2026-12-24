@@ -388,7 +388,8 @@ struct CompareRevisionsSheet: View {
                 .padding(.bottom, 16)
             }
         }
-        .background(GitXTheme.canvasBackground(scheme: scheme))
+        .background { GlassMenuTint().ignoresSafeArea() }
+        .presentationBackground(.ultraThinMaterial)
         .frame(minWidth: 1000, idealWidth: 1180, minHeight: 640, idealHeight: 720)
         .sheet(item: $nestedInspector) { req in
             FileInspectorSheet(model: model, request: req)
@@ -464,11 +465,7 @@ struct CompareRevisionsSheet: View {
                     }
                     .padding(.horizontal, 9)
                     .frame(height: 28)
-                    .background(GitXTheme.subtleFill(scheme: scheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .strokeBorder(GitXTheme.cardBorder(scheme: scheme), lineWidth: 1)
-                    }
+                    .glassFieldSurface(cornerRadius: 8)
 
                     GlassCircleIconButton(
                         symbol: vm.useTreeView ? "list.bullet" : "folder.fill",
@@ -673,19 +670,19 @@ struct CompareRevisionsSheet: View {
         .onTapGesture {
             vm.selectFile(file)
         }
-        .contextMenu {
-            Button(lang.t("查看文件历史", "View File History")) {
+        .glassActions {
+            Button(lang.t("查看文件历史", "View File History"), systemImage: "clock.arrow.circlepath") {
                 let rev = vm.target.isWorkingTree ? (vm.base.isWorkingTree ? nil : vm.base.ref) : vm.target.ref
                 nestedInspector = FileInspectorRequest(mode: .history, filePath: file.path, initialRevision: rev)
             }
             if file.status != "D" {
-                Button(lang.t("查看逐行追溯 (Blame)", "View Blame")) {
+                Button(lang.t("查看逐行追溯 (Blame)", "View Blame"), systemImage: "text.alignleft") {
                     let rev = vm.target.isWorkingTree ? nil : vm.target.ref
                     nestedInspector = FileInspectorRequest(mode: .blame, filePath: file.path, initialRevision: rev)
                 }
             }
             Divider()
-            Button(lang.t("复制相对路径", "Copy Relative Path")) {
+            Button(lang.t("复制相对路径", "Copy Relative Path"), systemImage: "link") {
                 model.copyToClipboard(file.path, label: lang.t("已复制路径", "Copied path"))
             }
         }
@@ -705,6 +702,8 @@ private struct CompareEndpointPickerButton: View {
     @State private var isPresented = false
     @State private var isHovered = false
     @State private var searchText = ""
+    @State private var hoveredEndpoint: String?
+    @FocusState private var searching: Bool
 
     private func matches(_ text: String) -> Bool {
         let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -766,19 +765,25 @@ private struct CompareEndpointPickerButton: View {
                         .foregroundStyle(.secondary)
                     TextField(lang.t("搜索分支、标签、提交...", "Search branches, tags, commits..."), text: $searchText)
                         .textFieldStyle(.plain)
-                        .font(.system(size: 12))
+                        .focused($searching)
+                        .onAppear { searching = true }
+                    if !searchText.isEmpty {
+                        Button {
+                            searchText = ""
+                            searching = true
+                        } label: {
+                            Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(lang.t("清空搜索", "Clear search"))
+                    }
                 }
-                .padding(.horizontal, 9)
-                .frame(height: 28)
-                .background(GitXTheme.subtleFill(scheme: scheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .strokeBorder(GitXTheme.cardBorder(scheme: scheme), lineWidth: 1)
-                }
+                .modifier(GlassMenuSearchField(focused: searching))
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: 4) {
-                        if includeWorkingTree && matches("working tree 当前工作区") {
+                        let showWorkingTree = includeWorkingTree && matches("working tree 当前工作区")
+                        if showWorkingTree {
                             sectionHeader(lang.t("工作区", "Workspace"))
                             pickerRow(
                                 endpoint: .workingTree(),
@@ -834,12 +839,24 @@ private struct CompareEndpointPickerButton: View {
                                 )
                             }
                         }
+                        if !showWorkingTree && locals.isEmpty && remotes.isEmpty && tags.isEmpty
+                            && commits.isEmpty && stashes.isEmpty {
+                            Text(searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                 ? lang.t("暂无可选版本", "No revisions available")
+                                 : lang.t("没有匹配的版本", "No matching revisions"))
+                                .font(.system(size: 12))
+                                .foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 12)
+                        }
                     }
                 }
+                .scrollContentBackground(.hidden)
                 .frame(maxHeight: 340)
             }
             .padding(10)
             .frame(width: 300)
+            .glassPopoverSurface()
         }
     }
 
@@ -883,19 +900,19 @@ private struct CompareEndpointPickerButton: View {
                 }
                 Spacer(minLength: 4)
                 if isSelected {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 10.5, weight: .bold))
-                        .foregroundStyle(tint)
+                    GlassMenuCheckmark(tint: tint)
                 }
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 5)
-            .background(
-                isSelected ? tint.opacity(scheme == .dark ? 0.2 : 0.12) : Color.clear,
-                in: RoundedRectangle(cornerRadius: 7, style: .continuous)
-            )
+            .background { GlassMenuHighlight(hovered: hoveredEndpoint == item.id, selected: isSelected, tint: tint) }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .onHover { inside in
+            if inside { hoveredEndpoint = item.id }
+            else if hoveredEndpoint == item.id { hoveredEndpoint = nil }
+        }
     }
 }

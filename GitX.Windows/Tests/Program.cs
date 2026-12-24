@@ -228,6 +228,52 @@ try
     Check(true, "reject missing or invalid release digest");
     var parsedRelease = Release.Parse(ReleaseJson("v0.1.5", false, false, $"{dmgAsset},{winAsset}"), installed)!;
     Check(parsedRelease.Version == new Version(0, 1, 5) && parsedRelease.Download.AbsoluteUri == winUrl, "select Windows installer alongside macOS asset");
+    var upToDateCheck = Release.ParseCheck(ReleaseJson("v0.1.4", false, false, winAsset), installed);
+    var noWinCheck = Release.ParseCheck(ReleaseJson("v0.1.5", false, false, dmgAsset), installed);
+    var availCheck = Release.ParseCheck(ReleaseJson("v0.1.5", false, false, $"{dmgAsset},{winAsset}"), installed);
+    Check(upToDateCheck.Status == ReleaseCheckStatus.UpToDate && upToDateCheck.Release == null
+        && noWinCheck.Status == ReleaseCheckStatus.NoWindowsAsset && noWinCheck.LatestVersion == new Version(0, 1, 5)
+        && availCheck.Status == ReleaseCheckStatus.Available && availCheck.Release != null,
+        "parse check distinguishes up-to-date, missing Windows asset and available update");
+    var mismatchRejected = false;
+    try { Release.ClassifySignatureStatus("mismatch"); } catch (InvalidDataException) { mismatchRejected = true; }
+    var emptyRejected = false;
+    try { Release.ClassifySignatureStatus(""); } catch (InvalidDataException) { emptyRejected = true; }
+    Check(Release.ClassifySignatureStatus("verified") == PublisherTrust.Verified
+        && Release.ClassifySignatureStatus("unsigned") == PublisherTrust.UnsignedBuild
+        && mismatchRejected && emptyRejected,
+        "classify signature status allows matching signed or both-unsigned and rejects mismatch");
+    var gitEnv = await Repository.GitEnvironment(token);
+    Check(File.Exists(gitEnv.Path) && gitEnv.Version.Contains("git version", StringComparison.OrdinalIgnoreCase),
+        "git environment returns executable path and version");
+    var connAi = new Assistant();
+    using (var testHttp = new HttpClient(new FakeAssistant()))
+    {
+        Check(await connAi.TestConnection(testHttp, "", token) == "feat: example", "assistant test connection succeeds with gateway response");
+        var models = await connAi.ListModels(testHttp, "", token);
+        Check(models.SequenceEqual(["deepseek-chat", "gpt-4o-mini"]), "assistant list models deduplicates and sorts gateway response");
+    }
+    var redactedErr = Assistant.BuildApiError(401, "invalid key sk-secret-12345", "sk-secret-12345");
+    Check(redactedErr.Message.Contains("[REDACTED]") && !redactedErr.Message.Contains("sk-secret-12345"),
+        "assistant api error redacts secret API key");
+    var profState = new WorkspaceState();
+    profState.Assistant = new Assistant { Endpoint = "https://api.openai.com/v1", Model = "gpt-4o-mini", ApiKey = "sk-a" };
+    var firstSuggested = profState.SuggestedAIProfileName();
+    profState.SaveAIProfile(firstSuggested);
+    var dupSuggested = profState.SuggestedAIProfileName();
+    profState.Assistant = new Assistant { Endpoint = "https://api.deepseek.com/v1", Model = "deepseek-chat", ApiKey = "sk-b" };
+    profState.SaveAIProfile("DeepSeek");
+    profState.SelectAIProfile(profState.AIProfiles.First());
+    Check(firstSuggested == "api.openai.com" && dupSuggested == "api.openai.com (2)"
+        && profState.CurrentAIProfile()?.Name == "api.openai.com"
+        && profState.Assistant.Model == "gpt-4o-mini",
+        "workspace saves, suggests unique names and switches AI profiles");
+    profState.DeleteAIProfile("api.openai.com");
+    Check(profState.AIProfiles.Count == 1 && profState.Assistant.Endpoint == "" && profState.Assistant.ApiKey == "",
+        "deleting active AI profile clears current credentials");
+    connAi.Endpoint = "http://example.invalid/v1";
+    try { using var badConnHttp = new HttpClient(new FakeAssistant()); await connAi.TestConnection(badConnHttp, "", token); throw new Exception("Expected HTTPS enforcement"); }
+    catch (InvalidOperationException) { Check(true, "assistant test connection rejects non-local HTTP endpoint"); }
     var progressValues = new List<int>();
     var progressDone = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
     using (var downloadHttp = new HttpClient(new FakeDownload(payload)))
@@ -379,6 +425,119 @@ try
     Check(parsedCompare.Length == 2 && parsedCompare[0].OldPath == "old.txt" && parsedCompare[0].Path == "new.txt"
         && parsedCompare[0].Additions == 2 && parsedCompare[0].Deletions == 1 && parsedCompare[1].IsBinary,
         "parse NUL-delimited numstat and name-status rename/binary");
+    var topicCommit = (await cmpRepo.History(token)).First(c => c.Subject == "topic changes");
+    var commitFiles = await cmpRepo.CommitFiles(topicCommit.Hash, token);
+    var singleFileDiff = await cmpRepo.PreviewCommitFile(topicCommit.Hash, "topic.txt", token: token);
+    Check(commitFiles.Any(f => f.Path == "topic.txt" && f.Additions == 1)
+        && commitFiles.Any(f => f.Path == "renamed-common.txt" && f.Status == "R" && f.OldPath == "common.txt")
+        && commitFiles.Any(f => f.Path == "asset.bin" && f.IsBinary)
+        && singleFileDiff.Any(l => l.Kind == "addition" && l.Text == "topic line")
+        && singleFileDiff.All(l => l.Text != "common.txt"),
+        "list commit files and preview single commit file diff");
+    var groupState = new WorkspaceState();
+    groupState.AddGroup("Tools");
+    var gp = groupState.Remember(compareRoot);
+    gp.Group = "Tools";
+    groupState.CollapsedGroups.Add("Tools");
+    groupState.RenameGroup("Tools", "Utilities");
+    Check(groupState.Groups.Contains("Utilities") && !groupState.Groups.Contains("Tools")
+        && gp.Group == "Utilities" && groupState.CollapsedGroups.Contains("Utilities"),
+        "rename group updates projects and collapsed state");
+    groupState.DeleteGroup("Utilities");
+    Check(groupState.Groups.Count == 0 && gp.Group == "" && groupState.CollapsedGroups.Count == 0,
+        "delete group clears group assignment and collapsed state");
+    var clProject = new Project { Root = compareRoot };
+    var clFile = new Change("src/app.cs", null, 'M', false);
+    clProject.AddList("feature");
+    clProject.Assign(clFile, "feature");
+    clProject.Drafts["feature"] = "feat: wip";
+    clProject.CollapsedLists.Add("feature");
+    clProject.RenameList("feature", "backend");
+    Check(clProject.Lists.Contains("backend") && !clProject.Lists.Contains("feature")
+        && clProject.GroupOf(clFile) == "backend"
+        && clProject.Drafts.GetValueOrDefault("backend") == "feat: wip"
+        && clProject.CollapsedLists.Contains("backend"),
+        "rename changelist migrates assignments, drafts and collapsed state");
+    clProject.DeleteList("backend");
+    Check(clProject.Lists.Count == 0 && clProject.GroupOf(clFile) == ""
+        && clProject.Drafts.Count == 0 && clProject.CollapsedLists.Count == 0,
+        "delete changelist resets assignments and clears metadata");
+    var okSummary = await Repository.QuickSummary(compareRoot, token);
+    var missingSummary = await Repository.QuickSummary(Path.Combine(compareRoot, "does-not-exist"), token);
+    Check(okSummary.Available && okSummary.Branch == "main" && okSummary.DirtyCount == 1
+        && okSummary.LastSubject == "main diverges" && !missingSummary.Available,
+        "quick summary reports branch, dirty count, commit and missing path");
+    var scanRoot = Path.Combine(root, ".git", "scan-fixture");
+    var goodRepo = Path.Combine(scanRoot, "good-repo");
+    var nestedRepo = Path.Combine(scanRoot, "group", "nested-repo");
+    Directory.CreateDirectory(Path.Combine(goodRepo, ".git"));
+    Directory.CreateDirectory(nestedRepo);
+    await File.WriteAllTextAsync(Path.Combine(nestedRepo, ".git"), "gitdir: ../.git/worktrees/nested\n");
+    foreach (var ignored in new[] { "node_modules", ".hidden", "dist", "target", "bin" })
+        Directory.CreateDirectory(Path.Combine(scanRoot, ignored, "fake-repo", ".git"));
+    var scanned = WorkspaceState.Scan(scanRoot, 3, token).ToArray();
+    Check(scanned.Length == 2
+        && scanned.Contains(Path.TrimEndingDirectorySeparator(Path.GetFullPath(goodRepo)), StringComparer.OrdinalIgnoreCase)
+        && scanned.Contains(Path.TrimEndingDirectorySeparator(Path.GetFullPath(nestedRepo)), StringComparer.OrdinalIgnoreCase),
+        "scan skips build/cache/hidden directories and finds valid repos");
+    var bookmarkXml = Path.Combine(root, ".git", "bookmarks.xml");
+    var missingRepo = Path.Combine(scanRoot, "missing-repo");
+    await File.WriteAllTextAsync(bookmarkXml, $"""
+        <ArrayOfTreeViewNode>
+          <TreeViewNode xsi:type="BookmarkFolderNode" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+            <Name>Work</Name>
+            <Children>
+              <TreeViewNode xsi:type="BookmarkFolderNode">
+                <Name>Backend</Name>
+                <Children>
+                  <TreeViewNode xsi:type="BookmarkNode"><Path>{System.Security.SecurityElement.Escape(goodRepo)}</Path></TreeViewNode>
+                  <TreeViewNode xsi:type="BookmarkNode"><Path>{System.Security.SecurityElement.Escape(goodRepo + Path.DirectorySeparatorChar)}</Path></TreeViewNode>
+                  <TreeViewNode xsi:type="BookmarkNode"><Path>{System.Security.SecurityElement.Escape(missingRepo)}</Path></TreeViewNode>
+                  <TreeViewNode xsi:type="BookmarkNode"><Path>relative/path</Path></TreeViewNode>
+                </Children>
+              </TreeViewNode>
+            </Children>
+          </TreeViewNode>
+        </ArrayOfTreeViewNode>
+        """);
+    var candidates = WorkspaceState.ImportBookmarkCandidates(bookmarkXml);
+    Check(candidates.Length == 2
+        && candidates.Any(c => c.Name == "good-repo" && c.Group == "Work / Backend" && c.Exists)
+        && candidates.Any(c => c.Name == "missing-repo" && c.Group == "Work / Backend" && !c.Exists),
+        "import bookmark candidates deduplicate, preserve groups and flag missing paths");
+    Check(Repository.DeriveRepoFolderName("https://github.com/zcnovice/GitX.git") == "GitX"
+        && Repository.DeriveRepoFolderName("https://github.com/zcnovice/GitX/") == "GitX"
+        && Repository.DeriveRepoFolderName("git@github.com:zcnovice/my-repo.git") == "my-repo"
+        && Repository.DeriveRepoFolderName("https://example.com/team/app") == "app",
+        "derive repository folder name from HTTPS and SSH URLs");
+    var suggestedWt = Repository.SuggestWorktreePath(Path.Combine(root, "MainRepo"), "feat/worktree ui:test");
+    Check(suggestedWt == Path.Combine(root, "MainRepo-feat-worktree-ui-test"),
+        "suggest safe sibling worktree path from branch label");
+    await repo.Action("branch", "no-checkout-branch");
+    Check((await repo.Names("local", token)).Contains("no-checkout-branch")
+        && (await repo.Status(token)).Branch == "main",
+        "create branch without switching checkout");
+    await repo.Action("delete", "no-checkout-branch");
+    await repo.CreateTag("v-ann", "HEAD", "release note");
+    Check((await repo.Names("tag", token)).Contains("v-ann"), "create annotated tag");
+    await repo.Action("untag", "v-ann");
+    await File.AppendAllTextAsync(Path.Combine(root, "feature.txt"), " stash-opt");
+    await repo.Stash("", includeUntracked: false);
+    var optStash = (await repo.Names("stash", token)).First();
+    await repo.Action("pop", optStash);
+    Check((await File.ReadAllTextAsync(Path.Combine(root, "feature.txt"))).EndsWith("stash-opt"),
+        "stash without message and without untracked flag");
+    await Git("checkout", "--", "feature.txt");
+    var editorSpec = ExternalApps.BuildLaunchSpec(new ExternalApp("vscode", "VS Code", false, "C:\\Apps\\Code.exe"), root);
+    var wtSpec = ExternalApps.BuildLaunchSpec(new ExternalApp("wt", "Windows Terminal", true, "wt.exe"), root);
+    var bashSpec = ExternalApps.BuildLaunchSpec(new ExternalApp("git-bash", "Git Bash", true, "git-bash.exe"), root);
+    var pwshSpec = ExternalApps.BuildLaunchSpec(new ExternalApp("pwsh", "PowerShell 7", true, "pwsh.exe"), root);
+    var cleanRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+    Check(editorSpec.Arguments.SequenceEqual([cleanRoot])
+        && wtSpec.Arguments.SequenceEqual(["-d", cleanRoot])
+        && bashSpec.Arguments.SequenceEqual([$"--cd={cleanRoot}"])
+        && pwshSpec.Arguments.SequenceEqual(["-NoExit", "-WorkingDirectory", cleanRoot]),
+        "external app launch specs build safe arguments for editors and terminals");
     using var cancelled = new CancellationTokenSource();
     cancelled.Cancel();
     try { await repo.History(cancelled.Token); throw new Exception("Expected cancellation"); }

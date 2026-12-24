@@ -43,11 +43,7 @@ struct QuickSwitcherOverlay: View {
                             .foregroundStyle(.secondary)
                             .padding(.horizontal, 7)
                             .padding(.vertical, 3.5)
-                            .background(GitXTheme.subtleFill(scheme: scheme), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                            .overlay {
-                                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                    .strokeBorder(GitXTheme.cardBorder(scheme: scheme), lineWidth: 1)
-                            }
+                            .glassFieldSurface(cornerRadius: 6)
                     }
                     .buttonStyle(.plain)
                 }
@@ -72,11 +68,12 @@ struct QuickSwitcherOverlay: View {
                             switcherActionRow(title: lang.t("数据统计", "Statistics"), subtitle: lang.t("跨仓库年度热力图与趋势", "Cross-repo yearly heatmap and trends"), icon: "chart.bar.xaxis", tint: Color(hex: 0x39B87A))
                         }
 
-                        if !matches.isEmpty {
+                        let results = matches
+                        if !results.isEmpty {
                             GlassHairlineDivider()
                                 .padding(.vertical, 5)
                                 .padding(.horizontal, 8)
-                            ForEach(matches) { repo in
+                            ForEach(results) { repo in
                                 let summary = store.statusSummaries[repo.id]
                                 QuickSwitcherHoverRow {
                                     session.selectedDestination = .repository(repo.id)
@@ -110,6 +107,13 @@ struct QuickSwitcherOverlay: View {
                                     .padding(.vertical, 8)
                                 }
                             }
+                        } else {
+                            Text(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                 ? lang.t("暂无仓库", "No repositories yet")
+                                 : lang.t("没有匹配的仓库", "No matching repositories"))
+                                .font(.system(size: 12))
+                                .foregroundStyle(.secondary)
+                                .padding(.vertical, 12)
                         }
                     }
                     .padding(10)
@@ -117,7 +121,7 @@ struct QuickSwitcherOverlay: View {
                 .frame(maxHeight: 420)
             }
             .frame(width: 580)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .glassFloatingSurface(in: RoundedRectangle(cornerRadius: 20, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: 20, style: .continuous)
                     .strokeBorder(GitXTheme.cardBorder(scheme: scheme), lineWidth: 1)
@@ -169,16 +173,12 @@ private struct QuickSwitcherHoverRow<Content: View>: View {
     let action: () -> Void
     @ViewBuilder let content: Content
 
-    @Environment(\.colorScheme) private var scheme
     @State private var isHovered = false
 
     var body: some View {
         Button(action: action) {
             content
-                .background {
-                    RoundedRectangle(cornerRadius: 11, style: .continuous)
-                        .fill(isHovered ? GitXTheme.subtleFill(scheme: scheme) : Color.clear)
-                }
+                .background { GlassMenuHighlight(hovered: isHovered) }
                 .contentShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
         }
         .buttonStyle(.plain)

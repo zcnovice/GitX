@@ -5,8 +5,7 @@ struct RepositoryWorkspaceView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.colorScheme) private var scheme
     @Environment(\.appLanguage) private var lang
-    @State private var confirmForcePush = false
-    @State private var confirmAbortDialog: GlassConfirmDialogData? = nil
+    @State private var confirmDialog: GlassConfirmDialogData? = nil
 
     private var repository: SavedRepository { model.repository }
 
@@ -149,7 +148,7 @@ struct RepositoryWorkspaceView: View {
         .sheet(item: $model.pendingLockWorktree) { worktree in
             LockWorktreeSheet(model: model, worktree: worktree)
         }
-        .sheet(item: $confirmAbortDialog) { data in
+        .sheet(item: $confirmDialog) { data in
             GlassConfirmSheet(data: data)
         }
         .sheet(item: $model.activeFileInspector) { request in
@@ -157,18 +156,6 @@ struct RepositoryWorkspaceView: View {
         }
         .sheet(item: $model.activeCompareRequest) { request in
             CompareRevisionsSheet(model: model, request: request)
-        }
-        .confirmationDialog(
-            lang.t("确认使用 --force-with-lease 强制推送？", "Confirm force push with --force-with-lease?"),
-            isPresented: $confirmForcePush,
-            titleVisibility: .visible
-        ) {
-            Button(lang.t("确认强制推送", "Force Push"), role: .destructive) {
-                Task { await model.push(forceWithLease: true) }
-            }
-            Button(lang.t("取消", "Cancel"), role: .cancel) {}
-        } message: {
-            Text(lang.t("强制推送可能会覆盖远端分支上的提交历史，请确保你了解风险。", "Force pushing may overwrite remote branch history. Make sure you understand the risk."))
         }
         .task {
             await model.loadInitialIfNeeded()
@@ -184,12 +171,12 @@ struct RepositoryWorkspaceView: View {
             HStack(spacing: isCompact ? 8 : 12) {
                 HStack(spacing: isCompact ? 8 : 10) {
                     RepoAvatarBadge(name: repository.name, accentIndex: repository.accentIndex, size: isCompact ? 36 : 40, cornerRadius: 11, imagePath: store.iconPath(for: repository))
-                        .contextMenu {
-                            Button(lang.t("设置项目图标...", "Set Project Icon...")) {
+                        .glassActions {
+                            Button(lang.t("设置项目图标...", "Set Project Icon..."), systemImage: "photo") {
                                 store.chooseRepositoryIconPanel(for: repository.id)
                             }
                             if repository.iconFileName != nil {
-                                Button(lang.t("恢复默认图标", "Reset to Default Icon")) {
+                                Button(lang.t("恢复默认图标", "Reset to Default Icon"), systemImage: "arrow.counterclockwise") {
                                     store.resetRepositoryIcon(for: repository.id)
                                 }
                             }
@@ -203,7 +190,7 @@ struct RepositoryWorkspaceView: View {
                                 .truncationMode(.tail)
 
                             if model.isLinkedWorktree {
-                                Menu {
+                                GlassDropdown {
                                     if let mainWt = model.mainWorktree {
                                         Button {
                                             Task { _ = await store.openWorktree(mainWt, from: repository, inNewWindow: false) }
@@ -236,15 +223,13 @@ struct RepositoryWorkspaceView: View {
                                             .strokeBorder(Color(hex: 0x0EA5E9).opacity(0.28), lineWidth: 1)
                                     }
                                 }
-                                .menuStyle(.borderlessButton)
-                                .menuIndicator(.hidden)
                                 .fixedSize()
                                 .help(lang.t("当前为关联工作树，点击查看主工作树或管理全部工作树", "Linked worktree — click to jump to main or manage all worktrees"))
                             }
 
                             // Branch quick switcher menu
-                            Menu {
-                                Section(lang.t("本地分支", "Local Branches")) {
+                            GlassDropdown {
+                                GlassMenuSection(lang.t("本地分支", "Local Branches")) {
                                     ForEach(model.localBranches) { branch in
                                         let occupied = branch.isCurrent ? nil : model.worktreeByBranch[branch.name]
                                         Button {
@@ -256,13 +241,12 @@ struct RepositoryWorkspaceView: View {
                                         } label: {
                                             HStack {
                                                 Text(branch.name)
-                                                if branch.isCurrent {
-                                                    Image(systemName: "checkmark")
-                                                } else if occupied != nil {
+                                                if occupied != nil {
                                                     Image(systemName: "rectangle.stack")
                                                 }
                                             }
                                         }
+                                        .glassMenuSelected(branch.isCurrent)
                                     }
                                 }
                                 Divider()
@@ -292,7 +276,6 @@ struct RepositoryWorkspaceView: View {
                                         .strokeBorder(GitXTheme.accentColor(for: repository.accentIndex).opacity(0.24), lineWidth: 1)
                                 }
                             }
-                            .menuStyle(.borderlessButton)
                             .frame(maxWidth: iconOnlySecondaryActions ? 115 : 165, alignment: .leading)
                         }
 
@@ -320,8 +303,8 @@ struct RepositoryWorkspaceView: View {
                             disabled: model.isBusy,
                             primaryAction: { Task { await model.pull(rebase: false) } }
                         ) {
-                            Button(lang.t("Pull (默认合并)", "Pull (Merge)")) { Task { await model.pull(rebase: false) } }
-                            Button("Pull --rebase") { Task { await model.pull(rebase: true) } }
+                            Button(lang.t("Pull (默认合并)", "Pull (Merge)"), systemImage: "arrow.triangle.merge") { Task { await model.pull(rebase: false) } }
+                            Button("Pull --rebase", systemImage: "arrow.triangle.branch") { Task { await model.pull(rebase: true) } }
                         }
 
                         WorkspaceSplitActionButton(
@@ -334,11 +317,18 @@ struct RepositoryWorkspaceView: View {
                             disabled: model.isBusy,
                             primaryAction: { Task { await model.push() } }
                         ) {
-                            Button("Push") { Task { await model.push() } }
-                            Button(lang.t("Push 并推送标签 (--tags)", "Push with Tags (--tags)")) { Task { await model.push(tags: true) } }
+                            Button("Push", systemImage: "arrow.up.circle") { Task { await model.push() } }
+                            Button(lang.t("Push 并推送标签 (--tags)", "Push with Tags (--tags)"), systemImage: "tag") { Task { await model.push(tags: true) } }
                             Divider()
-                            Button(lang.t("强制推送 (--force-with-lease)", "Force Push (--force-with-lease)"), role: .destructive) {
-                                confirmForcePush = true
+                            Button(lang.t("强制推送 (--force-with-lease)", "Force Push (--force-with-lease)"), systemImage: "exclamationmark.triangle", role: .destructive) {
+                                confirmDialog = GlassConfirmDialogData(
+                                    title: lang.t("确认强制推送？", "Force push?"),
+                                    subtitle: "git push --force-with-lease",
+                                    message: lang.t("强制推送可能会覆盖远端分支上的提交历史，请确保你了解风险。", "Force pushing may overwrite remote branch history. Make sure you understand the risk."),
+                                    confirmTitle: lang.t("确认强制推送", "Force Push"), accentIndex: 0
+                                ) {
+                                    Task { await model.push(forceWithLease: true) }
+                                }
                             }
                         }
 
@@ -382,7 +372,7 @@ struct RepositoryWorkspaceView: View {
 
                     // Secondary Utility Icons Group
                     HStack(spacing: isCompact ? 0 : 1) {
-                        Menu {
+                        GlassDropdown {
                             Button {
                                 store.openInFinder(repository)
                             } label: {
@@ -390,15 +380,13 @@ struct RepositoryWorkspaceView: View {
                             }
                             if !store.installedRepositoryApps.isEmpty {
                                 Divider()
-                                RepositoryExternalAppActions(path: repository.path)
+                                RepositoryExternalAppActions(store: store, path: repository.path)
                             }
                         } label: {
                             Image(systemName: "arrow.up.right.square")
                                 .font(.system(size: isCompact ? 12 : 12.5, weight: .medium))
                                 .frame(width: isCompact ? 27 : 30, height: isCompact ? 28 : 30)
                         }
-                        .menuStyle(.borderlessButton)
-                        .menuIndicator(.hidden)
                         .fixedSize()
                         .accessibilityLabel(lang.t("打开仓库目录", "Open Repository Directory"))
                         .help(lang.t("打开仓库目录", "Open Repository Directory"))
@@ -550,7 +538,7 @@ struct RepositoryWorkspaceView: View {
 
             if let op {
                 Button(op.kind.abortTitle(in: lang)) {
-                    confirmAbortDialog = GlassConfirmDialogData(
+                    confirmDialog = GlassConfirmDialogData(
                         title: lang.t("确认\(op.kind.abortTitle(in: lang))？", "Confirm \(op.kind.abortTitle(in: lang))?"),
                         subtitle: op.sourceLabel ?? op.kind.title(in: lang),
                         message: lang.t(
@@ -683,7 +671,7 @@ private struct WorkspaceSplitActionButton<MenuContent: View>: View {
             .buttonStyle(.plain)
             .disabled(disabled)
 
-            Menu {
+            GlassDropdown {
                 menuContent
             } label: {
                 Image(systemName: "chevron.down")
@@ -692,8 +680,6 @@ private struct WorkspaceSplitActionButton<MenuContent: View>: View {
                     .frame(width: compact ? 16 : 19, height: compact ? 28 : 30)
                     .contentShape(Rectangle())
             }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
             .fixedSize()
             .disabled(disabled)
         }

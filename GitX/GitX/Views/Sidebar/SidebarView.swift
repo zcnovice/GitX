@@ -265,8 +265,8 @@ struct SidebarView: View {
                                     }
                                 )
                             )
-                            .contextMenu {
-                                Button(lang.t("删除分组（保留仓库）", "Delete Group (Keep Repos)"), role: .destructive) {
+                            .glassActions {
+                                Button(lang.t("删除分组（保留仓库）", "Delete Group (Keep Repos)"), systemImage: "trash", role: .destructive) {
                                     store.deleteGroup(group.id)
                                 }
                             }
@@ -397,6 +397,7 @@ struct SidebarView: View {
                 .buttonStyle(.plain)
                 .popover(isPresented: $showAddPopover, arrowEdge: .top) {
                     AddRepoPopoverContent(isPresented: $showAddPopover)
+                        .glassPopoverSurface()
                         .environment(store)
                         .environment(\.appLanguage, lang)
                 }
@@ -682,7 +683,7 @@ struct SidebarView: View {
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
-                .background(GitXTheme.cardSurface(scheme: scheme), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .glassFloatingSurface(in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .overlay {
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
                         .strokeBorder(GitXTheme.cardBorder(scheme: scheme), lineWidth: 1)
@@ -701,41 +702,43 @@ struct SidebarView: View {
                     }
                 )
             )
-            .contextMenu {
-                Button(lang.t("在新窗口中打开", "Open in New Window")) {
+            .glassActions {
+                Button(lang.t("在新窗口中打开", "Open in New Window"), systemImage: "macwindow.badge.plus") {
                     let newId = store.openNewWindow(with: repo.id)
                     openWindow(id: "workspace-window", value: newId)
                 }
                 Divider()
-                Button(repo.isPinned ? lang.t("取消置顶", "Unpin Repository") : lang.t("置顶仓库", "Pin Repository")) {
+                Button(repo.isPinned ? lang.t("取消置顶", "Unpin Repository") : lang.t("置顶仓库", "Pin Repository"), systemImage: repo.isPinned ? "pin.slash" : "pin") {
                     store.togglePin(repo.id)
                 }
-                Button(lang.t("设置项目图标...", "Set Project Icon...")) {
+                Button(lang.t("设置项目图标...", "Set Project Icon..."), systemImage: "photo") {
                     store.chooseRepositoryIconPanel(for: repo.id)
                 }
                 if repo.iconFileName != nil {
-                    Button(lang.t("恢复默认图标", "Reset to Default Icon")) {
+                    Button(lang.t("恢复默认图标", "Reset to Default Icon"), systemImage: "arrow.counterclockwise") {
                         store.resetRepositoryIcon(for: repo.id)
                     }
                 }
-                Button(lang.t("在 Finder 中显示", "Reveal in Finder")) {
+                Button(lang.t("在 Finder 中显示", "Reveal in Finder"), systemImage: "folder") {
                     store.openInFinder(repo)
                 }
-                RepositoryExternalAppActions(path: repo.path)
+                RepositoryExternalAppActions(store: store, path: repo.path)
                 if !store.groups.isEmpty {
-                    Menu(lang.t("移动到分组", "Move to Group")) {
-                        Button(lang.t("未分组", "Ungrouped")) { store.moveRepository(repo.id, toGroup: nil) }
+                    GlassSubmenu(lang.t("移动到分组", "Move to Group"), icon: "folder") {
+                        Button(lang.t("未分组", "Ungrouped"), systemImage: "tray") { store.moveRepository(repo.id, toGroup: nil) }
+                            .glassMenuSelected(repo.groupId == nil)
                         Divider()
                         ForEach(store.groups) { group in
-                            Button(group.name) { store.moveRepository(repo.id, toGroup: group.id) }
+                            Button(group.name, systemImage: "folder") { store.moveRepository(repo.id, toGroup: group.id) }
+                                .glassMenuSelected(repo.groupId == group.id)
                         }
                     }
                 }
                 Divider()
-                Button(lang.t("抓取远端 (Fetch)", "Fetch Remote")) {
+                Button(lang.t("抓取远端 (Fetch)", "Fetch Remote"), systemImage: "arrow.triangle.2.circlepath") {
                     Task { await store.fetchSingleRepository(repo) }
                 }
-                Button(lang.t("从列表移除", "Remove from List"), role: .destructive) {
+                Button(lang.t("从列表移除", "Remove from List"), systemImage: "minus.circle", role: .destructive) {
                     store.removeRepository(repo.id)
                 }
             }
@@ -804,21 +807,21 @@ struct SidebarView: View {
         .onTapGesture {
             session.selectedDestination = .repository(child.id)
         }
-        .contextMenu {
-            Button(lang.t("在新窗口中打开", "Open in New Window")) {
+        .glassActions {
+            Button(lang.t("在新窗口中打开", "Open in New Window"), systemImage: "macwindow.badge.plus") {
                 let newId = store.openNewWindow(with: child.id)
                 openWindow(id: "workspace-window", value: newId)
             }
             Divider()
-            Button(lang.t("在 Finder 中显示", "Reveal in Finder")) {
+            Button(lang.t("在 Finder 中显示", "Reveal in Finder"), systemImage: "folder") {
                 store.openInFinder(child)
             }
-            RepositoryExternalAppActions(path: child.path)
+            RepositoryExternalAppActions(store: store, path: child.path)
             Divider()
-            Button(lang.t("从侧边栏隐藏（不删除目录）", "Hide from Sidebar (Keep Directory)")) {
+            Button(lang.t("从侧边栏隐藏（不删除目录）", "Hide from Sidebar (Keep Directory)"), systemImage: "sidebar.left") {
                 store.removeRepository(child.id)
             }
-            Button(lang.t("移除工作树...", "Remove Worktree..."), role: .destructive) {
+            Button(lang.t("移除工作树...", "Remove Worktree..."), systemImage: "trash", role: .destructive) {
                 Task {
                     let parentModel = store.workspaceModel(for: parent)
                     if parentModel.worktrees.isEmpty {
@@ -995,7 +998,7 @@ private struct AddPopoverItemRow: View {
             }
             .padding(.horizontal, 9)
             .padding(.vertical, 7.5)
-            .background(isHovered ? GitXTheme.subtleFill(scheme: scheme) : Color.clear, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .background { GlassMenuHighlight(hovered: isHovered) }
             .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
         }
         .buttonStyle(.plain)

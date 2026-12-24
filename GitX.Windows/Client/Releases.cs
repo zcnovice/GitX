@@ -3,19 +3,29 @@ using System.Text.Json;
 
 namespace GitX.Client;
 
+public enum PublisherTrust { Verified, UnsignedBuild }
+
+public enum ReleaseCheckStatus { UpToDate, Available, NoWindowsAsset }
+
+public sealed record ReleaseCheckResult(ReleaseCheckStatus Status, Version? LatestVersion, Release? Release);
+
 public sealed record Release(Version Version, string Notes, Uri Download, long Size, string Digest)
 {
     public const string RepositoryUrl = "https://github.com/zcnovice/GitX";
     private const long MaxSize = 1024L * 1024 * 1024;
 
-    public static Release? Parse(string json, Version installed)
+    public static ReleaseCheckResult ParseCheck(string json, Version installed)
     {
         using var data = JsonDocument.Parse(json);
         var root = data.RootElement;
-        if (root.GetProperty("draft").GetBoolean() || root.GetProperty("prerelease").GetBoolean()) return null;
+        if (root.GetProperty("draft").GetBoolean() || root.GetProperty("prerelease").GetBoolean())
+            return new(ReleaseCheckStatus.UpToDate, null, null);
         string? tag = root.GetProperty("tag_name").GetString();
         if (tag == null || !tag.StartsWith('v') || !Version.TryParse(tag[1..], out var version)
-            || version.Build < 0 || version.Revision >= 0 || tag != "v" + version || version <= installed) return null;
+            || version.Build < 0 || version.Revision >= 0 || tag != "v" + version)
+            return new(ReleaseCheckStatus.UpToDate, null, null);
+        if (version <= installed)
+            return new(ReleaseCheckStatus.UpToDate, version, null);
         string name = $"GitX-{tag}-Windows-x64.exe";
         string url = $"{RepositoryUrl}/releases/download/{tag}/{name}";
         foreach (var asset in root.GetProperty("assets").EnumerateArray())
@@ -25,21 +35,38 @@ public sealed record Release(Version Version, string Notes, Uri Download, long S
             if (size is <= 0 or > MaxSize || !asset.TryGetProperty("digest", out var d) ||
                 d.GetString() is not string digest || !digest.StartsWith("sha256:") || digest.Length != 71 ||
                 !digest[7..].All(Uri.IsHexDigit)) throw new InvalidDataException("安装包校验信息无效。 / Invalid installer metadata.");
-            return new(version, root.TryGetProperty("body", out var body) ? body.GetString() ?? "" : "", new Uri(url), size, digest[7..]);
+            var release = new Release(version, root.TryGetProperty("body", out var body) ? body.GetString() ?? "" : "", new Uri(url), size, digest[7..]);
+            return new(ReleaseCheckStatus.Available, version, release);
         }
-        return null;
+        return new(ReleaseCheckStatus.NoWindowsAsset, version, null);
     }
 
-    public static async Task<Release?> Latest(HttpClient http, Version installed, CancellationToken token)
+    public static Release? Parse(string json, Version installed) => ParseCheck(json, installed).Release;
+
+    public static async Task<ReleaseCheckResult> CheckLatest(HttpClient http, Version installed, CancellationToken token)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, "https://api.github.com/repos/zcnovice/GitX/releases/latest");
         request.Headers.UserAgent.ParseAdd("GitX-Windows/" + installed);
+        request.Headers.Accept.ParseAdd("application/vnd.github+json");
+        request.Headers.Add("X-GitHub-Api-Version", "2022-11-28");
         using var response = await http.SendAsync(request, token).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
-        return Parse(await response.Content.ReadAsStringAsync(token).ConfigureAwait(false), installed);
+        if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+            throw new IOException("暂未找到已发布的正式版本。 / No published release found.");
+        if (response.StatusCode == System.Net.HttpStatusCode.TooManyRequests
+            || (response.StatusCode == System.Net.HttpStatusCode.Forbidden
+                && response.Headers.TryGetValues("X-RateLimit-Remaining", out var rem)
+                && rem.Contains("0")))
+            throw new IOException("GitHub API 请求频率已达上限，请稍后重试或直接打开发布页下载。 / GitHub API rate limit reached.");
+        if (!response.IsSuccessStatusCode)
+            throw new HttpRequestException($"HTTP {(int)response.StatusCode} {response.ReasonPhrase}", null, response.StatusCode);
+        return ParseCheck(await response.Content.ReadAsStringAsync(token).ConfigureAwait(false), installed);
     }
 
-    public async Task<string> DownloadVerified(HttpClient http, IProgress<int>? progress, CancellationToken token)
+    public static async Task<Release?> Latest(HttpClient http, Version installed, CancellationToken token) =>
+        (await CheckLatest(http, installed, token).ConfigureAwait(false)).Release;
+
+    public async Task<string> DownloadVerified(HttpClient http, IProgress<int>? progress, CancellationToken token,
+        IProgress<(long Downloaded, long Total)>? byteProgress = null)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromMinutes(10));
@@ -63,7 +90,12 @@ public sealed record Release(Version Version, string Notes, Uri Download, long S
                 hash.AppendData(buffer, 0, n);
                 await file.WriteAsync(buffer.AsMemory(0, n), token).ConfigureAwait(false);
                 int percent = (int)(total * 100 / Size);
-                if (percent != reported) progress?.Report(reported = percent);
+                if (percent != reported)
+                {
+                    reported = percent;
+                    progress?.Report(percent);
+                    byteProgress?.Report((total, Size));
+                }
             }
             if (total != Size || !string.Equals(Convert.ToHexString(hash.GetHashAndReset()), Digest, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("SHA-256 校验失败。 / SHA-256 mismatch.");
@@ -72,7 +104,15 @@ public sealed record Release(Version Version, string Notes, Uri Download, long S
         catch { File.Delete(path); directory.Delete(); throw; }
     }
 
-    public static async Task VerifyPublisher(string installer, CancellationToken token)
+    public static PublisherTrust ClassifySignatureStatus(string statusOutput) => statusOutput.Trim() switch
+    {
+        "verified" => PublisherTrust.Verified,
+        "unsigned" => PublisherTrust.UnsignedBuild,
+        _ => throw new InvalidDataException(
+            "发布者数字签名校验未通过，为确保安全已取消安装。请从 GitHub Releases 手动下载。 / Publisher signature verification failed. Please update manually from Releases.")
+    };
+
+    public static async Task<PublisherTrust> VerifyPublisher(string installer, CancellationToken token)
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
         var powershell = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
@@ -85,10 +125,11 @@ public sealed record Release(Version Version, string Notes, Uri Download, long S
             $setup = Get-AuthenticodeSignature -LiteralPath $files[1]
             if ($app.Status -eq 'Valid' -and $setup.Status -eq 'Valid' -and
                 $app.SignerCertificate.Thumbprint -eq $setup.SignerCertificate.Thumbprint) { 'verified' }
+            elseif ($app.Status -eq 'NotSigned' -and $setup.Status -eq 'NotSigned') { 'unsigned' }
+            else { 'mismatch' }
             """;
         var result = await Commands.Run(powershell, Environment.SystemDirectory,
             ["-NoProfile", "-NonInteractive", "-Command", script], token, paths + "\n");
-        if (result.Trim() != "verified")
-            throw new InvalidDataException("发布者签名不匹配或开发版未签名，请从发布页手动更新。 / Publisher not verified. Update manually from Releases.");
+        return ClassifySignatureStatus(result);
     }
 }

@@ -467,11 +467,7 @@ struct RepoSettingsSheet: View {
                             .scrollContentBackground(.hidden)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .padding(10)
-                            .background(GitXTheme.subtleFill(scheme: scheme), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                            .overlay {
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .strokeBorder(GitXTheme.cardBorder(scheme: scheme), lineWidth: 1)
-                            }
+                            .glassFieldSurface()
                     }
                     .glassCard(cornerRadius: 16, padding: 14)
                     .transition(.opacity.combined(with: .offset(y: 4)))

@@ -388,15 +388,17 @@ struct ConflictResolverView: View {
                         peekOriginalBlockIds.remove(block.id)
                     }
 
-                    Menu {
-                        Button(lang.t("当前在前 + 传入在后", "Ours then Theirs")) {
+                    GlassDropdown {
+                        Button(lang.t("当前在前 + 传入在后", "Ours then Theirs"), systemImage: "arrow.down") {
                             model.setConflictChoice(.bothOursFirst, forBlockId: block.id)
                             peekOriginalBlockIds.remove(block.id)
                         }
-                        Button(lang.t("传入在前 + 当前在后", "Theirs then Ours")) {
+                        .glassMenuSelected(block.choice == .bothOursFirst)
+                        Button(lang.t("传入在前 + 当前在后", "Theirs then Ours"), systemImage: "arrow.up") {
                             model.setConflictChoice(.bothTheirsFirst, forBlockId: block.id)
                             peekOriginalBlockIds.remove(block.id)
                         }
+                        .glassMenuSelected(block.choice == .bothTheirsFirst)
                     } label: {
                         HStack(spacing: 3) {
                             Text(lang.t("保留双方", "Both"))
@@ -418,8 +420,6 @@ struct ConflictResolverView: View {
                             in: Capsule()
                         )
                     }
-                    .menuStyle(.borderlessButton)
-                    .menuIndicator(.hidden)
                     .fixedSize()
 
                     actionChip(
@@ -612,11 +612,7 @@ struct ConflictResolverView: View {
                 .scrollContentBackground(.hidden)
                 .padding(8)
                 .frame(minHeight: 96, maxHeight: 240)
-                .background(GitXTheme.subtleFill(scheme: scheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .strokeBorder(hasMarkers ? Color(hex: 0xEF4444).opacity(0.6) : GitXTheme.cardBorder(scheme: scheme), lineWidth: 1)
-                }
+                .glassFieldSurface(cornerRadius: 8, border: hasMarkers ? Color(hex: 0xEF4444).opacity(0.6) : nil)
 
             if hasMarkers {
                 HStack(spacing: 6) {

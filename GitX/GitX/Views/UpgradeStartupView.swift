@@ -134,16 +134,18 @@ struct UpgradeStartupView: View {
         }
         .glassCard(cornerRadius: 18, padding: 24)
         .frame(width: 520)
-        .alert(lang.t("强制退出 GitX（PID \(pid)）？", "Force quit GitX (PID \(pid))?"),
-               isPresented: $confirmForceQuit) {
-            Button(lang.t("取消", "Cancel"), role: .cancel) {}
-            Button(lang.t("强制退出", "Force Quit"), role: .destructive) {
+        .sheet(isPresented: $confirmForceQuit) {
+            GlassConfirmSheet(data: GlassConfirmDialogData(
+                title: lang.t("强制退出另一个 GitX？", "Force quit the other copy of GitX?"),
+                subtitle: "PID \(pid)",
+                message: lang.t("可能丢失另一实例中尚未保存的内容，并中断正在执行的操作。",
+                                "Unsaved work in the other copy may be lost and running operations interrupted."),
+                confirmTitle: lang.t("强制退出", "Force Quit")
+            ) {
                 guard !app.isTerminated, app == UpgradePredecessor.find() else { return }
                 quitFailed = !app.forceTerminate()
-            }
-        } message: {
-            Text(lang.t("可能丢失另一实例中尚未保存的内容，并中断正在执行的操作。",
-                        "Unsaved work in the other copy may be lost and running operations interrupted."))
+            })
+            .environment(\.appLanguage, lang)
         }
     }
 }

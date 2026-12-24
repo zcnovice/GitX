@@ -121,6 +121,32 @@ public sealed partial class Repository
         return await Parse<DiffLine>("diff", text, token);
     }
 
+    public async Task<CompareFile[]> CommitFiles(string commitHash, CancellationToken token = default)
+    {
+        ValidateRevision(commitHash);
+        var numstatTask = Git(["show", "--format=", "--numstat", "-M", "-z", "--first-parent",
+            "--end-of-options", commitHash, "--"], token, allowDifference: true);
+        var nameStatusTask = Git(["show", "--format=", "--name-status", "-M", "-z", "--first-parent",
+            "--end-of-options", commitHash, "--"], token, allowDifference: true);
+        await Task.WhenAll(numstatTask, nameStatusTask).ConfigureAwait(false);
+        return ParseCompareFiles(numstatTask.Result, nameStatusTask.Result);
+    }
+
+    public async Task<DiffLine[]> PreviewCommitFile(string commitHash, string filePath,
+        string? oldPath = null, CancellationToken token = default)
+    {
+        ValidateRevision(commitHash);
+        if (string.IsNullOrWhiteSpace(filePath)) throw new ArgumentException(nameof(filePath));
+        var args = new List<string>
+        {
+            "show", "--format=", "--no-color", "--no-ext-diff", "--no-textconv",
+            "--diff-merges=first-parent", "--end-of-options", commitHash, "--", filePath
+        };
+        if (!string.IsNullOrEmpty(oldPath) && oldPath != filePath) args.Add(oldPath);
+        var text = await Git(args.ToArray(), token, allowDifference: true, limit: 2_000_000).ConfigureAwait(false);
+        return await Parse<DiffLine>("diff", text, token).ConfigureAwait(false);
+    }
+
     public async Task ToggleStage(Change change)
     {
         var current = await Status(CancellationToken.None);

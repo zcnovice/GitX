@@ -80,6 +80,7 @@ struct AIConfig: Codable, Equatable, Sendable {
 struct AppSettings: Codable, Equatable, Sendable {
     var themeMode: AppThemeMode = .system
     var aiConfig: AIConfig = AIConfig()
+    var aiProfiles: [AIProfile] = []
     var showCompactDashboard: Bool = false
     var autoRefreshEnabled: Bool = true
     var autoCheckUpdates: Bool = true
@@ -113,6 +114,7 @@ struct AppSettings: Codable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case themeMode
         case aiConfig
+        case aiProfiles
         case showCompactDashboard
         case autoRefreshEnabled
         case autoCheckUpdates
@@ -126,6 +128,7 @@ struct AppSettings: Codable, Equatable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.themeMode = try container.decodeIfPresent(AppThemeMode.self, forKey: .themeMode) ?? .system
         self.aiConfig = try container.decodeIfPresent(AIConfig.self, forKey: .aiConfig) ?? AIConfig()
+        self.aiProfiles = try container.decodeIfPresent([AIProfile].self, forKey: .aiProfiles) ?? []
         self.showCompactDashboard = try container.decodeIfPresent(Bool.self, forKey: .showCompactDashboard) ?? false
         self.autoRefreshEnabled = try container.decodeIfPresent(Bool.self, forKey: .autoRefreshEnabled) ?? true
         self.autoCheckUpdates = try container.decodeIfPresent(Bool.self, forKey: .autoCheckUpdates) ?? true

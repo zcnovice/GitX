@@ -295,27 +295,30 @@ struct CreateWorktreeSheet: View {
                     .font(.system(size: 12.5, design: .monospaced))
                     .glassInputField(minHeight: 34)
 
-                    Menu {
+                    GlassDropdown {
                         Button(lang.t("当前 HEAD", "Current HEAD")) {
                             newBranchStartPoint = ""
                         }
+                        .glassMenuSelected(newBranchStartPoint.isEmpty || newBranchStartPoint == "HEAD")
                         if !model.localBranches.isEmpty {
                             Divider()
-                            Section(lang.t("本地分支", "Local Branches")) {
+                            GlassMenuSection(lang.t("本地分支", "Local Branches")) {
                                 ForEach(model.localBranches) { branch in
                                     Button(branch.name) {
                                         newBranchStartPoint = branch.name
                                     }
+                                    .glassMenuSelected(newBranchStartPoint == branch.name)
                                 }
                             }
                         }
                         if !model.remoteBranches.isEmpty {
                             Divider()
-                            Section(lang.t("远程分支", "Remote Branches")) {
+                            GlassMenuSection(lang.t("远程分支", "Remote Branches")) {
                                 ForEach(model.remoteBranches) { branch in
                                     Button(branch.name) {
                                         newBranchStartPoint = branch.name
                                     }
+                                    .glassMenuSelected(newBranchStartPoint == branch.name)
                                 }
                             }
                         }
@@ -323,14 +326,8 @@ struct CreateWorktreeSheet: View {
                         Image(systemName: "chevron.down")
                             .font(.system(size: 10, weight: .semibold))
                             .frame(width: 28, height: 34)
-                            .background(GitXTheme.subtleFill(scheme: scheme), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                            .overlay {
-                                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                    .strokeBorder(GitXTheme.cardBorder(scheme: scheme), lineWidth: 1)
-                            }
+                            .glassFieldSurface(cornerRadius: 9)
                     }
-                    .menuStyle(.borderlessButton)
-                    .menuIndicator(.hidden)
                     .fixedSize()
                 }
             }
@@ -339,9 +336,9 @@ struct CreateWorktreeSheet: View {
 
     private var existingBranchFields: some View {
         GlassFieldRow(label: lang.t("选择分支", "Select Branch")) {
-            Menu {
+            GlassDropdown {
                 if !model.localBranches.isEmpty {
-                    Section(lang.t("本地分支", "Local Branches")) {
+                    GlassMenuSection(lang.t("本地分支", "Local Branches")) {
                         ForEach(model.localBranches) { branch in
                             let occupied = model.worktreeByBranch[branch.name] != nil
                             Button {
@@ -356,16 +353,18 @@ struct CreateWorktreeSheet: View {
                                 }
                             }
                             .disabled(occupied)
+                            .glassMenuSelected(selectedExistingBranchId == branch.id)
                         }
                     }
                 }
                 if !model.remoteBranches.isEmpty {
-                    Divider()
-                    Section(lang.t("远程分支（自动创建跟踪分支）", "Remote Branches (auto-track)")) {
+                    if !model.localBranches.isEmpty { Divider() }
+                    GlassMenuSection(lang.t("远程分支（自动创建跟踪分支）", "Remote Branches (auto-track)")) {
                         ForEach(model.remoteBranches) { branch in
                             Button(branch.name) {
                                 selectedExistingBranchId = branch.id
                             }
+                            .glassMenuSelected(selectedExistingBranchId == branch.id)
                         }
                     }
                 }
@@ -385,8 +384,7 @@ struct CreateWorktreeSheet: View {
                 }
                 .glassInputField(minHeight: 36)
             }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
+            .disabled(model.localBranches.isEmpty && model.remoteBranches.isEmpty)
         }
     }
 
@@ -401,21 +399,24 @@ struct CreateWorktreeSheet: View {
                         if canSubmit { submit() }
                     }
 
-                Menu {
+                GlassDropdown {
                     Button("HEAD") { detachedStartPoint = "HEAD" }
+                        .glassMenuSelected(detachedStartPoint == "HEAD")
                     if !model.tags.isEmpty {
                         Divider()
-                        Section(lang.t("标签", "Tags")) {
+                        GlassMenuSection(lang.t("标签", "Tags")) {
                             ForEach(model.tags.prefix(20)) { tag in
                                 Button(tag.name) { detachedStartPoint = tag.name }
+                                    .glassMenuSelected(detachedStartPoint == tag.name)
                             }
                         }
                     }
                     if !model.localBranches.isEmpty {
                         Divider()
-                        Section(lang.t("本地分支", "Local Branches")) {
+                        GlassMenuSection(lang.t("本地分支", "Local Branches")) {
                             ForEach(model.localBranches) { branch in
                                 Button(branch.name) { detachedStartPoint = branch.name }
+                                    .glassMenuSelected(detachedStartPoint == branch.name)
                             }
                         }
                     }
@@ -423,14 +424,8 @@ struct CreateWorktreeSheet: View {
                     Image(systemName: "chevron.down")
                         .font(.system(size: 10, weight: .semibold))
                         .frame(width: 28, height: 36)
-                        .background(GitXTheme.subtleFill(scheme: scheme), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                .strokeBorder(GitXTheme.cardBorder(scheme: scheme), lineWidth: 1)
-                        }
+                        .glassFieldSurface(cornerRadius: 9)
                 }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
                 .fixedSize()
             }
         }
