@@ -23,9 +23,14 @@ struct SidebarView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // Header strip aligned cleanly beside macOS traffic lights
+            // Top titlebar drag strip dedicated to macOS traffic lights
+            TitlebarDragZoomArea()
+                .frame(maxWidth: .infinity)
+                .frame(height: 30)
+
+            // Brand identity + collapse toggle row cleanly below traffic lights
             HStack(spacing: 8) {
-                HStack(spacing: 6) {
+                HStack(spacing: 7) {
                     Circle()
                         .fill(
                             LinearGradient(
@@ -34,21 +39,13 @@ struct SidebarView: View {
                                 endPoint: .bottomTrailing
                             )
                         )
-                        .frame(width: 8, height: 8)
+                        .frame(width: 9, height: 9)
+                        .shadow(color: Color(hex: 0xF06A4E).opacity(0.45), radius: 4, x: 0, y: 0)
                     Text("GitX")
-                        .font(.system(size: 13.5, weight: .bold, design: .rounded))
+                        .font(.system(size: 15.5, weight: .bold, design: .rounded))
                         .foregroundStyle(.primary)
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background {
-                    Capsule(style: .continuous)
-                        .fill(GitXTheme.cardSurface(scheme: scheme))
-                        .overlay {
-                            Capsule(style: .continuous)
-                                .strokeBorder(GitXTheme.cardBorder(scheme: scheme), lineWidth: 1)
-                        }
-                        .shadow(color: Color.black.opacity(scheme == .dark ? 0.2 : 0.05), radius: 6, x: 0, y: 2)
+                        .lineLimit(1)
+                        .fixedSize()
                 }
 
                 if let update = store.updater.availableUpdate {
@@ -65,7 +62,7 @@ struct SidebarView: View {
                         }
                         .foregroundStyle(.white)
                         .padding(.horizontal, 7)
-                        .padding(.vertical, 4)
+                        .padding(.vertical, 3.5)
                         .background(
                             GitXTheme.accentGradient(for: 0),
                             in: Capsule(style: .continuous)
@@ -73,12 +70,11 @@ struct SidebarView: View {
                         .shadow(color: GitXTheme.accentColor(for: 0).opacity(0.32), radius: 4, x: 0, y: 2)
                     }
                     .buttonStyle(.plain)
+                    .fixedSize()
                     .help(lang.t("发现新版本 v\(update.version.normalizedString)，点击查看", "New version v\(update.version.normalizedString) available"))
                 }
 
-                TitlebarDragZoomArea()
-                    .frame(height: 28)
-                    .frame(maxWidth: .infinity)
+                Spacer(minLength: 4)
 
                 GlassCircleIconButton(
                     symbol: "sidebar.left",
@@ -91,9 +87,8 @@ struct SidebarView: View {
                     }
                 }
             }
-            .padding(.leading, 74)
+            .padding(.leading, 14)
             .padding(.trailing, 12)
-            .padding(.top, 10)
             .padding(.bottom, 10)
             .background(TitlebarDragZoomArea())
 
@@ -408,19 +403,13 @@ struct SidebarView: View {
                 // Inline 3-state theme switcher pill (Light / Dark / System)
                 SidebarThemeSwitcher()
 
-                Button {
+                SidebarRefreshButton(
+                    isRefreshing: store.isRefreshingStatuses,
+                    isCurrentlyRefreshing: { store.isRefreshingStatuses },
+                    help: lang.t("刷新所有仓库状态 (⌘R)", "Refresh All Repositories (⌘R)")
+                ) {
                     Task { await store.refreshAllStatuses() }
-                } label: {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 28, height: 28)
-                        .background(GitXTheme.subtleFill(scheme: scheme), in: Circle())
-                        .rotationEffect(.degrees(store.isRefreshingStatuses ? 360 : 0))
-                        .animation(store.isRefreshingStatuses ? .linear(duration: 0.8).repeatForever(autoreverses: false) : .default, value: store.isRefreshingStatuses)
                 }
-                .buttonStyle(.plain)
-                .help(lang.t("刷新所有仓库状态 (⌘R)", "Refresh All Repositories (⌘R)"))
 
                 GlassCircleIconButton(
                     symbol: "gearshape",
@@ -1095,4 +1084,92 @@ private struct SidebarRemoveWorktreeTarget: Identifiable {
     let id = UUID()
     let model: RepositoryWorkspaceModel
     let worktree: GitWorktree
+}
+
+private struct SidebarRefreshButton: View {
+    let isRefreshing: Bool
+    let isCurrentlyRefreshing: () -> Bool
+    let help: String
+    let action: () -> Void
+
+    @Environment(\.colorScheme) private var scheme
+    @State private var isHovered = false
+    @State private var spinAngle: Double = 0
+    @State private var spinTask: Task<Void, Never>?
+
+    var body: some View {
+        Button {
+            triggerSpinIfNeeded()
+            action()
+        } label: {
+            Image(systemName: "arrow.clockwise")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(isHovered ? Color.primary : Color.secondary)
+                // Offset before rotation so the circular arc's geometric center sits on the rotation pivot
+                .offset(y: -1)
+                .frame(width: 20, height: 20)
+                .rotationEffect(.degrees(spinAngle))
+                .frame(width: 28, height: 28)
+                .background {
+                    Circle()
+                        .fill(
+                            isHovered
+                                ? (scheme == .dark ? Color.white.opacity(0.13) : Color.black.opacity(0.08))
+                                : GitXTheme.subtleFill(scheme: scheme)
+                        )
+                        .shadow(
+                            color: Color.black.opacity(isHovered ? (scheme == .dark ? 0.2 : 0.05) : 0),
+                            radius: 4,
+                            x: 0,
+                            y: 1
+                        )
+                }
+                .overlay {
+                    Circle()
+                        .strokeBorder(isHovered ? GitXTheme.cardBorder(scheme: scheme) : Color.clear, lineWidth: 1)
+                }
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .help(help)
+        .onHover { isHovered = $0 }
+        .onAppear {
+            if isCurrentlyRefreshing() {
+                triggerSpinIfNeeded()
+            }
+        }
+        .onChange(of: isRefreshing) { _, refreshing in
+            if refreshing {
+                triggerSpinIfNeeded()
+            }
+        }
+        .onDisappear {
+            spinTask?.cancel()
+            spinTask = nil
+        }
+    }
+
+    private func triggerSpinIfNeeded() {
+        guard spinTask == nil else { return }
+        spinTask = Task { @MainActor in
+            defer { spinTask = nil }
+            var halfTurns = 0
+            while !Task.isCancelled {
+                withAnimation(.linear(duration: 0.30)) {
+                    spinAngle += 180
+                }
+                halfTurns += 1
+                try? await Task.sleep(for: .milliseconds(300))
+                if !isCurrentlyRefreshing() {
+                    if halfTurns % 2 == 1 {
+                        withAnimation(.easeOut(duration: 0.34)) {
+                            spinAngle += 180
+                        }
+                        try? await Task.sleep(for: .milliseconds(340))
+                    }
+                    break
+                }
+            }
+        }
+    }
 }
