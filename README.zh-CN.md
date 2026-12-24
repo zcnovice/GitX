@@ -88,11 +88,12 @@ GitX 目前已完整覆盖 macOS 日常 Git 开发与协作的 **6 大核心模�
 - **不提交保护（Do Not Commit）**：保护本地调试配置不被误提交，自动记忆保护路径并在下次修改时自动归入保护组。
 - **按组独占提交与补丁工作流**：右键分组「只提交此分组...」自动独占勾选、保存/恢复并预填分组草稿、自动聚焦输入框；支持按组或单文件**回滚**、**搁置/贮藏**及生成完整 **Unified Patch**（导出 `.patch` 或复制剪贴板，兼容未跟踪文件）。
 - **虚拟化 Diff 与 Hunk 级操作**：AppKit `NSTableView` 渲染大文件流畅不卡顿，支持行内词级高亮、超大未跟踪文件快速截断预览、`⌘C` 复制选中行，以及按代码块（Hunk）单独暂存/取消暂存/回滚。
-- **提交与 AI 助手**：支持 `⌘Return` 快捷提交、Amend 修补上次提交、提交后自动推送；内置 **AI 提交信息助手**（Ollama 本地 / OpenAI / DeepSeek / 自定义兼容接口，兼容代理网关 `body` 外壳），一键生成规范的 Conventional Commits 提交说明。
+- **提交与 AI 助手**：支持 `⌘Return` 快捷提交、Amend 修补上次提交、一键清空当前提交说明（不影响其他分组草稿）、提交后自动推送（本地与上游异名时弹窗确认推送目标）；内置 **AI 提交信息助手**（Ollama 本地 / OpenAI / DeepSeek / 自定义兼容接口，兼容代理网关 `body` 外壳），支持多套命名 AI 配置与动态 `/models` 模型列表拉取，一键生成规范的 Conventional Commits 提交说明。
 
 ### 3. 提交历史图谱、分支管理与 Worktree 并行开发
 - **可视化提交图谱（`⌥2`）**：拓扑多分支彩色曲线图谱、实时置顶的**工作区未提交改动（WIP）**行、分支范围与远程筛选、搜索定位，以及可折叠的**分支 / 工作树 / 贮藏 / 标签抽屉（`⌥⌘B`）**。
 - **完整 Git 操作**：支持 Pull（默认合并 / `--rebase`）、Push（含 `--tags` 与 `--force-with-lease` 二次确认）、Fetch（自动 prune）、新建分支/标签、合并、清理已合并分支、Cherry-pick、Revert、Reset（Soft / Mixed / Hard）及仓库级局部身份与远端管理。
+- **远程分支智能切换、统一新建分支与安全推送确认**：双击远程分支或点击「切换或跟踪」自动复用唯一本地跟踪分支或跳转占用工作树；统一「新建分支」弹窗支持当前分支 / 远程分支 / 指定提交三种来源，集成远程搜索、提交预览、仓库最近抓取时间、手动「刷新分支」与「创建前抓取此分支的最新提交」、可选跟踪、已有跟踪/同名分支列表、分支名与路径冲突实时校验及失败保留输入重试；右键菜单保留「基于远程分支新建并跟踪…」与「检出远程分支（分离 HEAD）」；本地与上游异名时推送前确认推送目标，不覆盖已有同名远端分支并保留原跟踪关系。
 - **贮藏（Stash）预览**：保存时可选包含未跟踪文件（`-u`），点击即可预览 Diff，支持 Apply、Pop、Drop 及与工作区对比。
 - **Git Worktree 多分支并行开发**：在独立目录同时检出并开发另一个分支（无需反复 Stash 或重复 clone）；侧边栏按**父子层级**收纳关联工作树，分支被占用时一键跳转，并支持锁定/解锁、移动、移除与清理失效记录（Prune）。
 
@@ -111,7 +112,7 @@ GitX 目前已完整覆盖 macOS 日常 Git 开发与协作的 **6 大核心模�
 ### 6. 数据统计洞察、双语与自动更新
 - **贡献统计看板（`⌘2` / `⌥4`）**：单 `Canvas` 绘制的 52/53 周提交热力图（悬停/点击查看每日提交详情）、当前/最长连续提交天数、近 12 周提交趋势、项目投入占比、贡献者分布及高频修改热点文件排行。
 - **中英文双语与偏好设置（`⌘,`）**：简体中文 / English 即切即生效并持久化，自动检测系统 `git` 路径与版本。
-- **零依赖应用内自动更新**：直连 GitHub Releases，支持启动静默检查、手动检查、跳过指定版本、Markdown 排版更新日志、实时下载进度、**SHA-256 校验**、清理隔离属性与原子替换重启（非可写路径自动安全降级为打开 `.dmg`）。
+- **零依赖应用内自动更新**：直连 GitHub Releases，优先读取 `latest.json` 更新清单并支持 GitHub API 限流降级，支持启动静默检查、手动检查、跳过指定版本、Markdown 排版更新日志、实时下载进度、**SHA-256 校验**、清理隔离属性与原子替换重启（非可写路径自动安全降级为打开 `.dmg`）。
 
 ---
 
@@ -276,14 +277,14 @@ GitX/
 │   ├── DesignSystem/          # Theme、GlassContextMenu（毛玻璃悬浮菜单）、GlassConfirmSheet（确认弹窗）
 │   ├── Models/                # AppSettings、ChangeList、ContributionStats、GitBranch、GitCommit、GitCompare、GitDiff、
 │   │                          # GitConflict、GitFileChange、GitFileInspection、GitWorktree、Repository
-│   ├── Services/              # GitRunner、GitService、AppUpdateService、DiffParser、CommitGraphLayout、
-│   │                          # DirectoryWatcher、StatsService、AICommitService、SourcetreeImporter、
+│   ├── Services/              # GitRunner、GitService、BranchOperations、BranchPush、AppUpdateService、DiffParser、
+│   │                          # CommitGraphLayout、DirectoryWatcher、StatsService、AICommitService、SourcetreeImporter、
 │   │                          # RepoStorePersistence、RepoIconCache、Localization
 │   ├── State/                 # AppStore、WindowSession、RepositoryWorkspaceModel
 │   ├── Views/
 │   │   ├── Dashboard/         # GlobalDashboardView（全局总览）
 │   │   ├── Settings/          # SettingsView（设置窗口与软件更新卡片）
-│   │   ├── Sheets/            # 版本对比、文件检视（历史/Blame）、工作树管理、变更列表、自动更新、克隆、扫描、快速切换、Sourcetree 导入等弹窗
+│   │   ├── Sheets/            # 新建分支、推送目标确认、已有跟踪分支、版本对比、文件检视（历史/Blame）、工作树管理、变更列表、自动更新、克隆、扫描、快速切换、Sourcetree 导入等弹窗
 │   │   ├── Sidebar/           # SidebarView（分组侧边栏与新版本徽标）
 │   │   ├── Stats/             # ContributionHeatmapView、StatsDashboardView（统计与热力图）
 │   │   ├── Workspace/         # 活跃标签栏、分支贮藏、文件状态/变更列表、Diff、Blame、历史源码预览、冲突解决、提交历史、分支抽屉与工作区主视图
@@ -313,7 +314,7 @@ GitX/
 | **[v0.1.0](CHANGELOG.md#010---2026-12-22)** | 首个正式版本：毛玻璃原生架构、多标签多窗口、提交图谱、虚拟化 Diff、热力图统计与 AI 提交助手 |
 
 - [Windows 客户端说明 (GitX.Windows/README.md)](GitX.Windows/README.md) — 了解 Windows x64（WinUI 3 + Swift 桥接）客户端功能、构建与联合发版流程。
-- [完整中文使用手册（docs/USER_GUIDE.md）](docs/USER_GUIDE.md) — 图文版使用字典，覆盖 `v0.1.0`～`v0.1.5` 全部功能、开发版本与快捷键。
+- [完整中文使用手册（docs/USER_GUIDE.md）](docs/USER_GUIDE.md) — 图文版使用字典，覆盖 `v0.1.0`～`v0.2.0` 及主线最新全部功能、开发版本与快捷键。
 - [更新日志 (CHANGELOG.md)](CHANGELOG.md) — 查看每个版本的完整变更记录。
 - [贡献指南 (CONTRIBUTING.md)](CONTRIBUTING.md) — 了解构建步骤、提交规范与 PR 检查清单。
 

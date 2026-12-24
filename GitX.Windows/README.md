@@ -4,16 +4,16 @@
 
 ## 已实现功能
 
-- **多仓库工作区**：多标签页、固定标签、独立窗口（`Ctrl+N`）、快速切换（`Ctrl+K` / `Ctrl+Tab`）、目录扫描、分组与别名、Sourcetree XML 书签导入，以及基于 `FileSystemWatcher` 的实时自动刷新。
-- **变更与暂存**：分列显示同一路径的暂存与未暂存状态，支持筛选、预览、按文件及代码块（Hunk）级暂存/取消暂存/丢弃、重命名与冲突识别、超大文本截断预览（普通文本差异最多解析 6000 行，超过 200 万字符停止加载）。
+- **多仓库工作区**：多标签页、固定标签、独立窗口（`Ctrl+N`）、快速切换（`Ctrl+K` / `Ctrl+Tab`）、目录扫描、分组与别名、Sourcetree XML 书签导入、基于 `FileSystemWatcher` 的实时自动刷新，以及自动识别本机编辑器与终端（VS Code、Cursor、Windsurf、Trae、Antigravity、VSCodium、Zed、Sublime Text、JetBrains IDEs、Windows Terminal、PowerShell 7、Windows PowerShell、Git Bash、CMD）一键打开仓库或工作树。
+- **变更与暂存**：分列显示同一路径的暂存与未暂存状态，支持筛选、预览、按文件及代码块（Hunk）级暂存/取消暂存/丢弃、重命名与冲突识别、超大文本截断预览（普通文本差异最多解析 6000 行，超过 200 万字符停止加载），以及一键清空当前提交说明并保留其他变更列表草稿。
 - **变更列表与补丁**：支持 IDEA 风格变更分组、不提交保护路径（Protected）、按组独占提交与草稿记忆、回滚文件到暂存区、复制单文件补丁及导出分组 `.patch` 文件。
 - **克隆、远程同步与历史操作**：新建/克隆仓库、Fetch & Prune、Fetch All、Pull（可选 Rebase）、Push（可选推送全部标签 / Force-with-lease）、添加远程、分支/标签/贮藏管理，以及 Cherry-pick、Revert、Soft/Mixed/Hard Reset。
 - **工作树与冲突解决**：创建、切换、锁定/解锁、移动、移除关联工作树及清理失效记录；支持 `diff3` 逐块冲突解决（保留当前/传入/双方/手动编辑）、整文件解决及继续或中止 merge / rebase / cherry-pick / revert。
 - **提交历史与统计看板**：拓扑分支图谱、筛选与提交详情预览（合并提交对比第一父提交）；内置单仓库与全局 53 周提交热力图、连续提交天数、近 12 周趋势、贡献者与热点文件统计（自动合并同一仓库的多个工作树）。
 - **代码追溯（对齐 macOS v0.1.5）**：支持文件历史（`--follow` 跨重命名追踪）、逐行追溯（Git Blame，含未提交 `WIP` 行与上一版本递归追溯）、历史完整文件树浏览、源码预览（自动识别二进制与 1.5 MB 截断）、历史版本与工作区对比，以及带路径安全校验的历史文件恢复。
 - **统一版本对比（对齐 macOS v0.1.5）**：支持在本地分支、远程分支、标签、贮藏、提交与当前工作区之间进行直接对比（`A..B`）或分支增量对比（`A...B`），支持互换基准/目标、重命名与二进制识别、领先/落后提交统计、主预览区差异查看，以及固定提交基准进行双提交快速对比。
-- **AI 提交助手**：支持 Ollama 本地模型、OpenAI、DeepSeek 及自定义兼容接口，仅支持 HTTPS 或本机 HTTP，发送前预览目标地址、模型、提示词与最多 12,000 字符差异内容（跳过受保护文件），API 密钥仅用于单次请求。
-- **应用内更新检查**：直连 GitHub Releases 检查新版 `GitX-v<version>-Windows-x64.exe`（自动跳过 draft、prerelease 和 macOS `.dmg` 安装包），支持启动自动检查、跳过指定版本、下载进度提示、SHA-256 校验与 Authenticode 发布者签名校验。
+- **AI 提交助手**：支持 Ollama 本地模型、OpenAI、DeepSeek 及自定义兼容接口，支持多套命名 AI 配置保存/切换/删除、动态拉取 `/models` 模型列表（含搜索与手动输入）以及连接错误 API 密钥脱敏；仅支持 HTTPS 或本机 HTTP，发送前预览目标地址、模型、提示词与最多 12,000 字符差异内容（跳过受保护文件）。
+- **应用内更新检查**：优先读取 `latest.json` 更新清单（支持 ETag 与 GitHub API 限流降级），并直连 GitHub Releases 检查新版 `GitX-v<version>-Windows-x64.exe`（自动跳过 draft、prerelease 和 macOS `.dmg` 安装包），支持启动自动检查、跳过指定版本、下载进度提示、SHA-256 校验与 Authenticode 发布者签名校验。
 
 ## 创建与跟踪远程分支
 

@@ -88,11 +88,12 @@ GitX covers everyday and advanced macOS Git workflows across **6 core pillars**:
 - **Do Not Commit Protection**: Shield local configs or debug files from accidental commits; protected paths are remembered and automatically re-grouped on future edits.
 - **Exclusive Group Commit & Patch Workflow**: Commit a single changelist exclusively with automatic draft sync and composer focus; rollback, shelve/stash, or export/copy full **Unified Patches** (`.patch`, supporting tracked and untracked files) per group or file.
 - **Virtualized Diff & Hunk Actions**: AppKit `NSTableView`-powered diff viewer for large files with inline word-level highlights, fast truncation previews for oversized untracked files, `⌘C` copy selected lines, and hunk-level stage, unstage, and discard.
-- **Commit Composer & AI Assistant**: `⌘Return` quick commit, Amend, push-after-commit, and built-in **AI commit message generation** supporting **Ollama (local)**, **OpenAI**, **DeepSeek**, and custom OpenAI-compatible gateways (including proxy `body`-wrapped responses).
+- **Commit Composer & AI Assistant**: `⌘Return` quick commit, Amend, one-click clear commit draft (preserving other changelists' drafts), push-after-commit (with push destination confirmation when local and upstream branch names differ), and built-in **AI commit message generation** supporting **Ollama (local)**, **OpenAI**, **DeepSeek**, and custom OpenAI-compatible gateways (including proxy `body`-wrapped responses) with named AI profiles and a dynamic `/models` picker.
 
 ### 3. Visual Commit Graph, Branches & Worktrees
 - **Interactive Commit Graph (`⌥2`)**: Topological multi-branch graph with a pinned real-time **Working Copy (WIP)** row, scope/remote filters, message search, and a collapsible **Branch / Worktree / Stash / Tag drawer (`⌥⌘B`)**.
 - **Complete Git Actions**: Pull (merge / `--rebase`), Push (`--tags` / confirmed `--force-with-lease`), Fetch (prune), branch & tag creation, merge, clean merged branches, Cherry-pick, Revert, Reset (Soft / Mixed / Hard), and per-repo identity/remote settings.
+- **Smart Remote Branch Tracking & Unified Branch Creation**: Double-click a remote branch (or click **Switch or Track**) to reuse the unique local tracking branch or jump to the worktree occupying it; unified **New Branch** sheet (`Current` / `Remote` / `Commit`) with remote search, commit preview, last repo fetch timestamp, manual **Fetch branches** & optional **Fetch latest tip before creating**, optional `--track`, existing tracking / same-name branch list, real-time name & ref-path conflict validation, and input retention on failure for retry; context menus also offer **New Tracking Branch…** and **Checkout Remote (Detached HEAD)**; safe **Choose Push Destination** confirmation when local and upstream branch names differ (preserving original tracking and never overwriting an existing same-name remote branch).
 - **Stash Management**: Save with optional untracked files (`-u`), inline diff previews, Apply, Pop, Drop, and compare against working tree.
 - **Git Worktree Parallel Development**: Work on multiple branches simultaneously in separate directories without stashing or re-cloning; linked worktrees nest under their parent repository in the sidebar, with one-click jump to occupied branches, lock/unlock, move, remove, and prune.
 
@@ -111,7 +112,7 @@ GitX covers everyday and advanced macOS Git workflows across **6 core pillars**:
 ### 6. Contribution Analytics, Bilingual UI & Auto-Updates
 - **Analytics Dashboards (`⌘2` / `⌥4`)**: Single-`Canvas` 52/53-week Contribution Heatmap, current & longest streaks, 12-week commit trends, repository breakdown, contributor distribution, and hot-file churn rankings.
 - **Instant Bilingual UI & Settings (`⌘,`)**: Switch between English and Simplified Chinese on the fly with persistence and automatic system `git` path/version detection.
-- **Zero-Dependency Auto-Updates**: Checks GitHub Releases (on launch or manually) with skip-version support, Markdown-rendered release notes, download progress, **SHA-256 verification**, quarantine cleanup, and atomic in-place replacement & relaunch (safe `.dmg` fallback outside writable targets).
+- **Zero-Dependency Auto-Updates**: Checks GitHub Releases (on launch or manually), prioritizing the `latest.json` update manifest with GitHub API rate-limit fallback, with skip-version support, Markdown-rendered release notes, download progress, **SHA-256 verification**, quarantine cleanup, and atomic in-place replacement & relaunch (safe `.dmg` fallback outside writable targets).
 
 ---
 
@@ -276,15 +277,16 @@ GitX/
 │   ├── DesignSystem/          # Theme, GlassContextMenu, GlassConfirmSheet
 │   ├── Models/                # AppSettings, ChangeList, ContributionStats, GitBranch, GitCommit, GitCompare, GitDiff,
 │   │                          # GitConflict, GitFileChange, GitFileInspection, GitWorktree, Repository
-│   ├── Services/              # GitRunner, GitService, AppUpdateService, DiffParser, CommitGraphLayout,
-│   │                          # DirectoryWatcher, StatsService, AICommitService, SourcetreeImporter,
+│   ├── Services/              # GitRunner, GitService, BranchOperations, BranchPush, AppUpdateService, DiffParser,
+│   │                          # CommitGraphLayout, DirectoryWatcher, StatsService, AICommitService, SourcetreeImporter,
 │   │                          # RepoStorePersistence, RepoIconCache, Localization
 │   ├── State/                 # AppStore, WindowSession, RepositoryWorkspaceModel
 │   ├── Views/
 │   │   ├── Dashboard/         # GlobalDashboardView
 │   │   ├── Settings/          # SettingsView
-│   │   ├── Sheets/            # CompareRevisionsSheet, FileInspectorSheet, ChangeListSheet, UpdateSheet, CloneRepoSheet,
-│   │   │                      # QuickSwitcherOverlay, RepoActionSheets, ScanReposSheet, SourcetreeImportSheet, WorktreeSheets
+│   │   ├── Sheets/            # CreateBranchSheet, BranchPushSheet, ExistingTrackingBranches, CompareRevisionsSheet,
+│   │   │                      # FileInspectorSheet, ChangeListSheet, UpdateSheet, CloneRepoSheet, QuickSwitcherOverlay,
+│   │   │                      # RepoActionSheets, ScanReposSheet, SourcetreeImportSheet, WorktreeSheets
 │   │   ├── Sidebar/           # SidebarView
 │   │   ├── Stats/             # ContributionHeatmapView, StatsDashboardView
 │   │   ├── Workspace/         # ActiveRepoTabBar, BlameTableView, BranchesStashesView, ChangesView, DiffView,
@@ -315,7 +317,7 @@ GitX/
 | **[v0.1.0](CHANGELOG.md#010---2026-12-22)** | Initial release: frosted-glass native architecture, multi-tab/multi-window, commit graph, virtualized diff, heatmap analytics & AI commit assistant |
 
 - [Windows Client Guide (GitX.Windows/README.md)](GitX.Windows/README.md) — features, build steps, and unified release workflow for Windows x64 (WinUI 3 + Swift bridge).
-- [User Guide (Chinese, `docs/USER_GUIDE.md`)](docs/USER_GUIDE.md) — complete visual handbook covering every feature, version introduced (`v0.1.0`–`v0.1.5`), and keyboard shortcuts.
+- [User Guide (Chinese, `docs/USER_GUIDE.md`)](docs/USER_GUIDE.md) — complete visual handbook covering every feature, version introduced (`v0.1.0`–`v0.2.0+` & latest main features), and keyboard shortcuts.
 - [Changelog](CHANGELOG.md) — full version history and release notes.
 - [Contributing Guide](CONTRIBUTING.md) — build setup, coding guidelines, and pull request checklist.
 
