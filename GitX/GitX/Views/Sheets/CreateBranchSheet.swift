@@ -18,6 +18,7 @@ struct BranchDraft {
     var remote = ""
     var ref = ""
     var commit = ""
+    var fetchBeforeCreating = false
     var track = true
     var checkout = true
     private var suggestion = ""
@@ -63,6 +64,7 @@ struct CreateBranchSheet: View {
     @State private var resolvedInput = ""
     @State private var commitError: String?
     @State private var contentHeight: CGFloat = 260
+    @State private var lastFetch: Date?
     @State private var recent: [GitCommit] = []
 
     init(model: RepositoryWorkspaceModel) {
@@ -118,6 +120,7 @@ struct CreateBranchSheet: View {
         .disabled(isSubmitting)
         .interactiveDismissDisabled(isSubmitting)
         .task {
+            lastFetch = GitService.lastFetchDate(at: model.repository.path)
             await model.loadBranchesAndMeta(force: true)
             if draft.remote.isEmpty {
                 draft.remote = model.remotes.first(where: { $0.name == "origin" })?.name ?? model.remotes.first?.name ?? ""
@@ -186,6 +189,29 @@ struct CreateBranchSheet: View {
             ForEach(model.remotes) { Text($0.name).tag($0.name) }
         }
         .pickerStyle(.menu)
+        HStack(spacing: 8) {
+            if let lastFetch {
+                Text(lang.t("仓库最近抓取", "Last repo fetch")) + Text(" ") + Text(lastFetch, style: .relative)
+            } else {
+                Text(lang.t("暂无抓取记录", "No fetch recorded"))
+            }
+            Spacer()
+            Button {
+                guard !isSubmitting else { return }
+                isSubmitting = true
+                Task {
+                    failure = await model.refreshBranchSource(remote: draft.remote)
+                    if failure == nil { lastFetch = GitService.lastFetchDate(at: model.repository.path) }
+                    isSubmitting = false
+                }
+            } label: {
+                Label(lang.t("刷新分支", "Fetch branches"), systemImage: "arrow.clockwise")
+            }
+            .disabled(draft.remote.isEmpty || model.isBusy)
+            .buttonStyle(.link)
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
         BranchSearchPicker(
             title: selectedRemote?.remoteBranchName ?? lang.t("搜索远程分支…", "Search remote branches…"),
             entries: model.remoteBranches.filter { $0.remoteName == draft.remote },
@@ -197,6 +223,8 @@ struct CreateBranchSheet: View {
         }
         if let selectedRemote {
             preview(selectedRemote.lastCommitHash, selectedRemote.lastCommitSubject)
+            Toggle(lang.t("创建前抓取此分支的最新提交", "Fetch latest tip before creating"), isOn: $draft.fetchBeforeCreating)
+                .font(.callout).controlSize(.small)
         } else if !draft.ref.isEmpty {
             Text(lang.t("所选分支已失效，请重新选择。", "Branch unavailable. Select again.")).foregroundStyle(.orange)
         }
@@ -268,8 +296,19 @@ struct CreateBranchSheet: View {
         isSubmitting = true
         failure = nil
         Task {
-            failure = await model.createBranch(name: name, source: source, checkout: draft.checkout, track: draft.track)
-            isSubmitting = false
+            defer { isSubmitting = false }
+            var start = source
+            if case .remote(let branch) = source, draft.fetchBeforeCreating {
+                failure = await model.refreshBranchSource(remote: draft.remote, selected: branch)
+                guard failure == nil else { return }
+                lastFetch = GitService.lastFetchDate(at: model.repository.path)
+                guard let refreshed = selectedRemote, refreshed.fullRef == branch.fullRef else {
+                    failure = lang.t("所选分支已失效，请重新选择。", "Branch unavailable. Select again.")
+                    return
+                }
+                start = .remote(refreshed)
+            }
+            failure = await model.createBranch(name: name, source: start, checkout: draft.checkout, track: draft.track)
             if failure == nil { dismiss() }
         }
     }

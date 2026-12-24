@@ -210,3 +210,38 @@ extension GitTrackingBranchTests {
         }
     }
 }
+
+extension GitTrackingBranchTests {
+    @Test func fetchesSelectedTipWithoutPruningAndRejectsDeletedSource() async throws {
+        try await withRepo { path in
+            let git = GitRunner.shared
+            #expect(GitService.lastFetchDate(at: path) == nil)
+            for args in [["init", "--bare", "server.git"], ["remote", "add", "team/fork", "server.git"],
+                         ["push", "server.git", "HEAD:refs/heads/feat/demo"],
+                         ["update-ref", "refs/remotes/team/fork/pr/14", "HEAD"]] {
+                try await git.run(args: args, in: path)
+            }
+            try await GitService.fetchBranchSource(at: path, remote: "team/fork")
+            #expect(GitService.lastFetchDate(at: path) != nil)
+            let initial = try await GitService.branches(at: path)
+            let source = try #require(initial.first { $0.remoteBranchName == "feat/demo" })
+            #expect(!BranchDraft(.remote(source)).fetchBeforeCreating)
+            try await git.run(args: ["commit", "--allow-empty", "-m", "new tip"], in: path)
+            try await git.run(args: ["push", "server.git", "HEAD:refs/heads/feat/demo"], in: path)
+            try await GitService.fetchBranchSource(at: path, remote: "team/fork", selected: source)
+            let updated = try await GitService.branches(at: path)
+            let latest = try #require(updated.first { $0.fullRef == source.fullRef })
+            #expect(latest.lastCommitSubject == "new tip")
+            #expect(latest.lastCommitHash != source.lastCommitHash)
+            #expect(updated.contains { $0.remoteBranchName == "pr/14" })
+            try await GitService.createBranch(at: path, name: "test", source: .remote(latest), checkout: false)
+            let created = try await GitService.branches(at: path)
+            #expect(created.first { $0.fullRef == "refs/heads/test" }?.lastCommitHash == latest.lastCommitHash)
+            let server = URL(fileURLWithPath: path).appendingPathComponent("server.git").path
+            try await git.run(args: ["update-ref", "-d", "refs/heads/feat/demo"], in: server)
+            await #expect(throws: GitError.self) {
+                try await GitService.fetchBranchSource(at: path, remote: "team/fork", selected: latest)
+            }
+        }
+    }
+}

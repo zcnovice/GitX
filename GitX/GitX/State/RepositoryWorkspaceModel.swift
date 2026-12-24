@@ -2888,6 +2888,18 @@ final class RepositoryWorkspaceModel {
         return failure
     }
 
+    func refreshBranchSource(remote: String, selected: GitBranch? = nil) async -> String? {
+        guard !isBusy else { return L10n.t("正在执行其他操作，请稍后重试。", "Another operation is in progress.") }
+        var failure: String?
+        await performAction(L10n.t("抓取远程分支", "Fetch remote branches"), onFailure: {
+            failure = BranchActionError.detail($0)
+        }) {
+            try await GitService.fetchBranchSource(at: self.repository.path, remote: remote, selected: selected)
+            await self.loadBranchesAndMeta(force: true)
+        }
+        return failure
+    }
+
     func createBranch(name: String, source: BranchCreationSource, checkout: Bool, track: Bool = true) async -> String? {
         await performBranchAction(L10n.t("创建分支 \(name)", "Create branch \(name)")) {
             try await GitService.createBranch(at: self.repository.path, name: name, source: source, checkout: checkout, track: track)

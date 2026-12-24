@@ -82,3 +82,37 @@ extension GitService {
         return commit
     }
 }
+
+extension GitService {
+    /// FETCH_HEAD belongs to this worktree and may also be written by another Git client.
+    static func lastFetchDate(at path: String) -> Date? {
+        guard let directory = resolveGitDirectory(at: path) else { return nil }
+        let url = URL(fileURLWithPath: directory).appendingPathComponent("FETCH_HEAD")
+        guard let info = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey]),
+              (info.fileSize ?? 0) > 0 else { return nil }
+        return info.contentModificationDate
+    }
+
+    /// No pruning: preserve manually fetched refs such as origin/pr/14.
+    /// Explicitly request the selected head so a deleted remote branch cannot
+    /// silently fall back to its stale cached counterpart.
+    static func fetchBranchSource(at path: String, remote: String, selected: GitBranch? = nil) async throws {
+        let git = GitRunner.shared
+        let names = try await git.run(args: ["remote"], in: path)
+        guard !remote.isEmpty, names.stdout.split(separator: "\n").contains(Substring(remote)),
+              selected == nil || selected?.remoteName == remote else {
+            throw BranchActionError("远程仓库已变化，请重新选择。", "Remote changed. Select it again.")
+        }
+        var args = ["fetch", "--no-prune", "--no-tags", "--", remote]
+        if let selected { args.append("refs/heads/\(selected.remoteBranchName)") }
+        try await git.run(args: args, in: path)
+        if let selected {
+            let refs = try await git.run(args: ["rev-parse", "FETCH_HEAD", selected.fullRef], in: path)
+            let hashes = refs.stdout.split(separator: "\n")
+            guard hashes.count == 2, hashes[0] == hashes[1] else {
+                throw BranchActionError("抓取结果与跟踪引用不符，未创建分支，请刷新后重试。",
+                                        "Fetched tip differs from the tracking ref. Refresh and retry.")
+            }
+        }
+    }
+}
