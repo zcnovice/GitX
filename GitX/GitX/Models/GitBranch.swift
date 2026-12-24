@@ -60,3 +60,23 @@ struct GitRemote: Identifiable, Hashable, Sendable {
     let fetchURL: String
     let pushURL: String
 }
+
+/// Compare fully qualified upstream refs. A matching local name alone is not a tracking relationship.
+enum RemoteBranchRoute: Equatable {
+    case create
+    case choose
+    case current
+    case openWorktree(GitWorktree)
+    case switchLocal(GitBranch)
+
+    static func resolve(_ remote: GitBranch, locals: [GitBranch], worktrees: [String: GitWorktree]) -> Self {
+        let matches = locals.filter { $0.upstreamRef == remote.fullRef }
+        if matches.count > 1 { return .choose }
+        let collision = locals.contains { $0.localName == remote.remoteBranchName && $0.upstreamRef != remote.fullRef }
+        if collision { return .choose }
+        guard let local = matches.first else { return .create }
+        if local.isCurrent { return .current }
+        if let tree = worktrees[local.localName] { return .openWorktree(tree) }
+        return .switchLocal(local)
+    }
+}

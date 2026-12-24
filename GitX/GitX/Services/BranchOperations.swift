@@ -49,3 +49,21 @@ extension GitService {
         }
     }
 }
+
+extension GitService {
+    static func setMissingUpstream(at path: String, local: GitBranch, remote: GitBranch) async throws {
+        guard !local.isRemote, remote.isRemote else {
+            throw BranchActionError("请选择本地和远程分支。", "Select a local and a remote branch.")
+        }
+        let runner = GitRunner.shared
+        for key in ["remote", "merge"] {
+            let setting = try await runner.run(
+                args: ["config", "--get", "branch.\(local.localName).\(key)"], in: path, allowFailure: true
+            )
+            guard setting.exitCode == 1 else {
+                throw BranchActionError("已有跟踪配置，未更改上游。", "Existing upstream settings were left unchanged.")
+            }
+        }
+        try await runner.run(args: ["branch", "--set-upstream-to=\(remote.fullRef)", "--", local.localName], in: path)
+    }
+}

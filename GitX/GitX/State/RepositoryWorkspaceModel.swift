@@ -2813,6 +2813,42 @@ final class RepositoryWorkspaceModel {
         }
     }
 
+    func activateRemote(_ remote: GitBranch) async {
+        guard !isBusy, remote.isRemote else { return }
+        switch RemoteBranchRoute.resolve(remote, locals: localBranches, worktrees: worktreeByBranch) {
+        case .create, .choose:
+            openCreateBranchSheet(from: .remote(remote))
+        case .current:
+            appStore?.showToast(L10n.t("已在对应的本地分支", "Already on the tracking branch"))
+        case .openWorktree(let tree):
+            await appStore?.openWorktree(tree, from: repository)
+        case .switchLocal(let local):
+            if let error = await activateLocal(local) {
+                errorMessage = error
+                appStore?.showToast(error, isError: true)
+            }
+        }
+    }
+
+    func activateLocal(_ local: GitBranch) async -> String? {
+        if local.isCurrent { return nil }
+        if let tree = worktreeByBranch[local.localName] {
+            await appStore?.openWorktree(tree, from: repository)
+            return nil
+        }
+        return await performBranchAction(L10n.t("切换至 \(local.localName)", "Switch to \(local.localName)")) {
+            try await GitRunner.shared.run(args: ["switch", "--no-guess", "--", local.localName], in: self.repository.path)
+        }
+    }
+
+    func checkoutDetached(_ remote: GitBranch) async {
+        await performAction(L10n.t("分离检出 \(remote.name)", "Detach at \(remote.name)")) {
+            try await GitRunner.shared.run(args: ["checkout", "--detach", remote.fullRef], in: self.repository.path)
+            await self.loadBranchesAndMeta(force: true)
+            if self.historyLoadedOnce { await self.loadHistory(reset: true) }
+        }
+    }
+
     func openCreateBranchSheet(from source: BranchCreationSource = .current) {
         branchCreationSource = source
         showCreateBranchSheet = true

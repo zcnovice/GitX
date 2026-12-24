@@ -192,6 +192,10 @@ struct BranchesStashesView: View {
                         .lineLimit(1)
                 }
 
+                .contentShape(Rectangle())
+                .onTapGesture(count: 2) {
+                    if branch.isRemote { Task { await model.activateRemote(branch) } }
+                }
                 Spacer()
 
                 Text(DateDisplay.relativeString(from: branch.lastCommitDate, language: lang))
@@ -205,8 +209,11 @@ struct BranchesStashesView: View {
                         }
                         .buttonStyle(GlassSecondaryButtonStyle(tint: Color(hex: 0x0EA5E9), size: .compact))
                     } else {
-                        Button(lang.t("切换", "Checkout")) {
-                            Task { await model.checkoutBranch(branch.name) }
+                        Button(branch.isRemote ? lang.t("切换或跟踪", "Switch or Track") : lang.t("切换", "Checkout")) {
+                            Task {
+                                if branch.isRemote { await model.activateRemote(branch) }
+                                else { await model.checkoutBranch(branch.name) }
+                            }
                         }
                         .buttonStyle(GlassSecondaryButtonStyle(size: .compact))
                     }
@@ -264,9 +271,13 @@ struct BranchesStashesView: View {
                     Button(lang.t("基于远程分支新建并跟踪…", "New Tracking Branch…"), systemImage: "plus.circle") {
                         model.openCreateBranchSheet(from: .remote(branch))
                     }
-                }
-                Button(lang.t("切换到此分支", "Checkout Branch"), systemImage: "arrow.triangle.branch") {
-                    Task { await model.checkoutBranch(branch.name) }
+                    Button(lang.t("检出远程分支（分离 HEAD）", "Checkout Remote (Detached HEAD)"), systemImage: "arrow.triangle.branch") {
+                        Task { await model.checkoutDetached(branch) }
+                    }
+                } else {
+                    Button(lang.t("切换到此分支", "Checkout Branch"), systemImage: "arrow.triangle.branch") {
+                        Task { await model.checkoutBranch(branch.name) }
+                    }
                 }
             }
             Button(lang.t("基于此分支新建工作树...", "New Worktree from Branch..."), systemImage: "plus.rectangle.on.rectangle") {

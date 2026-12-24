@@ -237,7 +237,9 @@ struct RepoRefDrawerView: View {
         }
         .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
         .onTapGesture(count: 2) {
-            if let occupied {
+            if branch.isRemote {
+                Task { await model.activateRemote(branch) }
+            } else if let occupied {
                 Task { _ = await store.openWorktree(occupied, from: model.repository, inNewWindow: false) }
             } else if !branch.isCurrent {
                 Task { await model.checkoutBranch(branch.name) }
@@ -261,9 +263,13 @@ struct RepoRefDrawerView: View {
                     Button(lang.t("基于远程分支新建并跟踪…", "New Tracking Branch…"), systemImage: "plus.circle") {
                         model.openCreateBranchSheet(from: .remote(branch))
                     }
-                }
-                Button(lang.t("切换到此分支", "Checkout Branch"), systemImage: "arrow.triangle.branch") {
-                    Task { await model.checkoutBranch(branch.name) }
+                    Button(lang.t("检出远程分支（分离 HEAD）", "Checkout Remote (Detached HEAD)"), systemImage: "arrow.triangle.branch") {
+                        Task { await model.checkoutDetached(branch) }
+                    }
+                } else {
+                    Button(lang.t("切换到此分支", "Checkout Branch"), systemImage: "arrow.triangle.branch") {
+                        Task { await model.checkoutBranch(branch.name) }
+                    }
                 }
                 Button(lang.t("基于此分支新建工作树...", "New Worktree from Branch..."), systemImage: "plus.rectangle.on.rectangle") {
                     model.worktreeStartPoint = nil

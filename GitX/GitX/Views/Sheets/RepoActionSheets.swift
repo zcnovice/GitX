@@ -127,6 +127,10 @@ struct CreateBranchSheet: View {
                         }
                 }
 
+                if case .remote(let remote) = source {
+                    ExistingTrackingBranches(model: model, remote: remote, name: $branchName,
+                                             submitting: $isSubmitting, failure: $failure)
+                }
                 if let failure {
                     Text(failure).font(.callout).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
                 }

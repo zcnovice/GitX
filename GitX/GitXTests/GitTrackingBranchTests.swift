@@ -99,3 +99,46 @@ extension GitTrackingBranchTests {
         }
     }
 }
+
+extension GitTrackingBranchTests {
+    @Test func routesTrackingBranchesByFullRefAndNeverReplacesAnUpstream() async throws {
+        try await withRepo { path in
+            let git = GitRunner.shared
+            for remote in ["origin", "fork"] {
+                try await git.run(args: ["remote", "add", remote, "."], in: path)
+                try await git.run(args: ["update-ref", "refs/remotes/\(remote)/feature", "HEAD"], in: path)
+            }
+            let initial = try await GitService.branches(at: path)
+            let origin = try #require(initial.first { $0.remoteName == "origin" })
+            let fork = try #require(initial.first { $0.remoteName == "fork" })
+            func route(_ branches: [GitBranch], _ trees: [String: GitWorktree] = [:]) -> RemoteBranchRoute {
+                RemoteBranchRoute.resolve(origin, locals: branches.filter { !$0.isRemote }, worktrees: trees)
+            }
+            #expect(route(initial) == .create)
+            try await git.run(args: ["branch", "feature"], in: path)
+            let existing = try await GitService.branches(at: path)
+            let feature = try #require(existing.first { $0.name == "feature" })
+            #expect(route(existing) == .choose)
+            try await GitService.setMissingUpstream(at: path, local: feature, remote: origin)
+            await #expect(throws: BranchActionError.self) {
+                try await GitService.setMissingUpstream(at: path, local: feature, remote: fork)
+            }
+            let tracked = try await GitService.branches(at: path)
+            let linked = try #require(tracked.first { $0.name == "feature" })
+            #expect(linked.upstreamRef == origin.fullRef)
+            #expect(route(tracked) == .switchLocal(linked))
+            #expect(RemoteBranchRoute.resolve(fork, locals: [linked], worktrees: [:]) == .choose)
+            try await git.run(args: ["worktree", "add", "other", "feature"], in: path)
+            let trees = try await GitService.worktrees(at: path)
+            let other = try #require(trees.first { $0.branch == "feature" })
+            #expect(route(tracked, ["feature": other]) == .openWorktree(other))
+            try await git.run(args: ["worktree", "remove", "other"], in: path)
+            try await git.run(args: ["switch", "--no-guess", "--", "feature"], in: path)
+            let active = try await GitService.branches(at: path)
+            #expect(route(active) == .current)
+            try await GitService.createBranch(at: path, name: "alias", source: .remote(origin), checkout: false)
+            let multiple = try await GitService.branches(at: path)
+            #expect(route(multiple) == .choose)
+        }
+    }
+}
