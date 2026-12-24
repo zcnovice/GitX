@@ -235,6 +235,114 @@ try
         && noWinCheck.Status == ReleaseCheckStatus.NoWindowsAsset && noWinCheck.LatestVersion == new Version(0, 1, 5)
         && availCheck.Status == ReleaseCheckStatus.Available && availCheck.Release != null,
         "parse check distinguishes up-to-date, missing Windows asset and available update");
+    var manifestJson = ReleaseJson("v0.1.5", false, false, $"{dmgAsset},{winAsset}");
+    var manifestCache = new ReleaseCheckCache();
+    var manifestCalls = 0;
+    var manifestServer = new FakeReleaseServer(req =>
+    {
+        if (req.RequestUri!.AbsoluteUri == Release.LatestManifestUrl)
+        {
+            manifestCalls++;
+            if (manifestCalls == 1)
+            {
+                var ok = new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(manifestJson) };
+                ok.Headers.TryAddWithoutValidation("ETag", "\"m-v015\"");
+                return ok;
+            }
+            return new HttpResponseMessage(System.Net.HttpStatusCode.NotModified);
+        }
+        throw new Exception("Unexpected fallback request: " + req.RequestUri);
+    });
+    using (var manifestHttp = new HttpClient(manifestServer))
+    {
+        var first = await Release.CheckLatest(manifestHttp, installed, token, manifestCache);
+        var second = await Release.CheckLatest(manifestHttp, installed, token, manifestCache);
+        Check(first.Status == ReleaseCheckStatus.Available && second.Status == ReleaseCheckStatus.Available
+            && manifestServer.Requests.Count == 2
+            && manifestServer.Requests[0].Uri.AbsoluteUri == Release.LatestManifestUrl
+            && manifestServer.Requests[1].IfNoneMatch == "\"m-v015\"",
+            "check latest prefers static manifest and reuses ETag cache on 304");
+    }
+    var fallbackCache = new ReleaseCheckCache();
+    var apiCalls = 0;
+    var fallbackServer = new FakeReleaseServer(req =>
+    {
+        if (req.RequestUri!.AbsoluteUri == Release.LatestManifestUrl)
+            return new HttpResponseMessage(System.Net.HttpStatusCode.NotFound);
+        if (req.RequestUri!.AbsoluteUri == Release.LatestApiUrl)
+        {
+            apiCalls++;
+            if (apiCalls == 1)
+            {
+                var ok = new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(manifestJson) };
+                ok.Headers.TryAddWithoutValidation("ETag", "\"api-v015\"");
+                return ok;
+            }
+            return new HttpResponseMessage(System.Net.HttpStatusCode.NotModified);
+        }
+        throw new Exception("Unexpected request: " + req.RequestUri);
+    });
+    using (var fallbackHttp = new HttpClient(fallbackServer))
+    {
+        var first = await Release.CheckLatest(fallbackHttp, installed, token, fallbackCache);
+        var second = await Release.CheckLatest(fallbackHttp, installed, token, fallbackCache);
+        Check(first.Status == ReleaseCheckStatus.Available && second.Status == ReleaseCheckStatus.Available
+            && fallbackServer.Requests.Any(r => r.Uri.AbsoluteUri == Release.LatestApiUrl && r.IfNoneMatch == "\"api-v015\""),
+            "check latest falls back to GitHub API on 404 and caches API ETag");
+    }
+    var resetUnix = DateTimeOffset.UtcNow.AddMinutes(30).ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture);
+    HttpResponseMessage RateLimitedResponse()
+    {
+        var res = new HttpResponseMessage(System.Net.HttpStatusCode.Forbidden);
+        res.Headers.Add("X-RateLimit-Remaining", "0");
+        res.Headers.Add("X-RateLimit-Reset", resetUnix);
+        return res;
+    }
+    var rateLimitUpToDateServer = new FakeReleaseServer(req =>
+    {
+        if (req.RequestUri!.AbsoluteUri == Release.LatestManifestUrl)
+            return new HttpResponseMessage(System.Net.HttpStatusCode.NotFound);
+        if (req.RequestUri!.AbsoluteUri == Release.LatestApiUrl)
+            return RateLimitedResponse();
+        if (req.Method == HttpMethod.Head && req.RequestUri!.AbsoluteUri == Release.LatestRedirectUrl)
+        {
+            var redir = new HttpResponseMessage(System.Net.HttpStatusCode.Found);
+            redir.Headers.Location = new Uri($"{Release.RepositoryUrl}/releases/tag/v0.1.4");
+            return redir;
+        }
+        throw new Exception("Unexpected request: " + req.RequestUri);
+    });
+    using (var rlHttp = new HttpClient(rateLimitUpToDateServer))
+    {
+        var upToDateRes = await Release.CheckLatest(rlHttp, installed, token, new ReleaseCheckCache());
+        Check(upToDateRes.Status == ReleaseCheckStatus.UpToDate && upToDateRes.LatestVersion == new Version(0, 1, 4),
+            "rate limit falls back to redirect probe and reports up-to-date");
+    }
+    var rateLimitNewerServer = new FakeReleaseServer(req =>
+    {
+        if (req.RequestUri!.AbsoluteUri == Release.LatestManifestUrl)
+            return new HttpResponseMessage(System.Net.HttpStatusCode.NotFound);
+        if (req.RequestUri!.AbsoluteUri == Release.LatestApiUrl)
+            return RateLimitedResponse();
+        if (req.Method == HttpMethod.Head && req.RequestUri!.AbsoluteUri == Release.LatestRedirectUrl)
+        {
+            var redir = new HttpResponseMessage(System.Net.HttpStatusCode.Found);
+            redir.Headers.Location = new Uri($"{Release.RepositoryUrl}/releases/tag/v0.2.0");
+            return redir;
+        }
+        throw new Exception("Unexpected request: " + req.RequestUri);
+    });
+    using (var rlHttp = new HttpClient(rateLimitNewerServer))
+    {
+        string? rlMessage = null;
+        try { await Release.CheckLatest(rlHttp, installed, token, new ReleaseCheckCache()); }
+        catch (IOException ex) { rlMessage = ex.Message; }
+        Check(rlMessage != null && rlMessage.Contains("v0.2.0") && rlMessage.Contains(":"),
+            "rate limit error includes detected newer version and reset time");
+    }
+    Check(Release.ParseVersionFromRedirectUri(new Uri($"{Release.RepositoryUrl}/releases/tag/v0.2.0")) == new Version(0, 2, 0)
+        && Release.ParseVersionFromRedirectUri(new Uri(Release.LatestRedirectUrl)) == null,
+        "parse version from GitHub releases redirect URI");
     var mismatchRejected = false;
     try { Release.ClassifySignatureStatus("mismatch"); } catch (InvalidDataException) { mismatchRejected = true; }
     var emptyRejected = false;
