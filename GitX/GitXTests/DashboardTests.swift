@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 @testable import GitX
 
@@ -89,6 +90,21 @@ struct DockSurfaceTests {
     @Test func reducedTransparencyStaysOpaque() {
         for scrolling in [true, false] {
             #expect(DockSurface(scrolling: scrolling, reduceTransparency: true) == .opaque)
+        }
+    }
+}
+
+@MainActor
+struct GlassCardShadowTests {
+    @Test func lightweightShadowIsOptInAndPreservesLayout() {
+        #expect(GlassCardModifier().shadowStyle == .standard)
+        for style in [GlassCardShadow.standard, .lightweight(), .lightweight(radius: 6)] {
+            for padding: CGFloat in [0, 16] {
+                let card = Color.blue.frame(width: 100, height: 48)
+                    .glassCard(padding: padding, shadowStyle: style)
+                let size = NSHostingView(rootView: card).fittingSize
+                #expect(size == CGSize(width: 100 + 2 * padding, height: 48 + 2 * padding))
+            }
         }
     }
 }

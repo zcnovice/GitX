@@ -193,7 +193,7 @@ struct GlobalDashboardView: View {
                             .frame(maxWidth: .infinity, minHeight: 72)
                     }
                 }
-                .glassCard(cornerRadius: 20, padding: 16)
+                .glassCard(cornerRadius: 20, padding: 16, shadowStyle: .lightweight())
 
                 // Filter bar + view toggle + search
                 HStack(spacing: 12) {
@@ -255,7 +255,7 @@ struct GlobalDashboardView: View {
                         .font(.system(size: 13))
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, minHeight: 120)
-                        .glassCard()
+                        .glassCard(shadowStyle: .lightweight())
                 } else if store.settings.showCompactDashboard {
                     LazyVStack(spacing: 8) {
                         ForEach(filtered) { repo in
@@ -267,7 +267,7 @@ struct GlobalDashboardView: View {
                             )
                         }
                     }
-                    .glassCard(cornerRadius: 20, padding: 10)
+                    .glassCard(cornerRadius: 20, padding: 10, shadowStyle: .lightweight())
                 } else {
                     LazyVGrid(columns: columns, spacing: 14) {
                         ForEach(filtered) { repo in
@@ -334,7 +334,7 @@ struct GlobalDashboardView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 42)
-        .glassCard(cornerRadius: 22, padding: 24)
+        .glassCard(cornerRadius: 22, padding: 24, shadowStyle: .lightweight())
     }
 
     private func heroActionButton(
@@ -437,7 +437,7 @@ private struct DashboardRepoCardView: View {
                 }
             }
         }
-        .glassCard(cornerRadius: 18, padding: 16, shadowRadius: 6)
+        .glassCard(cornerRadius: 18, padding: 16, shadowStyle: .lightweight(radius: 6))
         .scaleEffect(hover.isHovered ? 1.01 : 1.0)
         .animation(.easeOut(duration: 0.14), value: hover.isHovered)
         .onHover { scrollTracker.setPointer(inside: $0, card: hover) }

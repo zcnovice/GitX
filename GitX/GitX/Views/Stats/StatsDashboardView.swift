@@ -175,7 +175,7 @@ struct StatsDashboardView: View {
                         .background(GitXTheme.subtleFill(scheme: scheme), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
                 }
-                .glassCard(cornerRadius: 20, padding: 18)
+                .glassCard(cornerRadius: 20, padding: 18, shadowStyle: .lightweight())
 
                 if let stats {
                     HStack(alignment: .top, spacing: 16) {
@@ -197,7 +197,7 @@ struct StatsDashboardView: View {
                             .frame(height: 210)
                             .drawingGroup()
                         }
-                        .glassCard(cornerRadius: 20, padding: 18)
+                        .glassCard(cornerRadius: 20, padding: 18, shadowStyle: .lightweight())
                         .frame(maxWidth: .infinity)
 
                         // Right Card: Global Repo Distribution OR Single Repo Authors
@@ -240,7 +240,7 @@ struct StatsDashboardView: View {
                                     }
                                 }
                             }
-                            .glassCard(cornerRadius: 20, padding: 18)
+                            .glassCard(cornerRadius: 20, padding: 18, shadowStyle: .lightweight())
                             .frame(maxWidth: .infinity)
 
                         case .singleRepo:
@@ -274,7 +274,7 @@ struct StatsDashboardView: View {
                                     }
                                 }
                             }
-                            .glassCard(cornerRadius: 20, padding: 18)
+                            .glassCard(cornerRadius: 20, padding: 18, shadowStyle: .lightweight())
                             .frame(maxWidth: .infinity)
                         }
                     }
@@ -311,7 +311,7 @@ struct StatsDashboardView: View {
                                 }
                             }
                         }
-                        .glassCard(cornerRadius: 20, padding: 18)
+                        .glassCard(cornerRadius: 20, padding: 18, shadowStyle: .lightweight())
                     }
                 }
             }

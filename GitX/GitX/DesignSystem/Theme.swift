@@ -171,11 +171,16 @@ struct AmbientCanvasBackground: View {
 
 // MARK: - GlassCard Modifier & Container
 
+enum GlassCardShadow: Equatable {
+    case standard
+    case lightweight(radius: CGFloat = 8)
+}
+
 struct GlassCardModifier: ViewModifier {
     var cornerRadius: CGFloat = 18
     var padding: CGFloat = 16
     var clipContent: Bool? = nil
-    var shadowRadius: CGFloat = 8
+    var shadowStyle: GlassCardShadow = .standard
     @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
@@ -193,14 +198,16 @@ struct GlassCardModifier: ViewModifier {
             }
         }
         .background {
-            shape
-                .fill(GitXTheme.cardSurface(scheme: scheme))
-                .shadow(
-                    color: Color.black.opacity(scheme == .dark ? 0.24 : 0.055),
-                    radius: shadowRadius,
-                    x: 0,
-                    y: shadowRadius > 0 ? 4 : 0
-                )
+            let surface = shape.fill(GitXTheme.cardSurface(scheme: scheme))
+            switch shadowStyle {
+            case .standard:
+                surface
+                    .shadow(color: .black.opacity(scheme == .dark ? 0.28 : 0.06), radius: 14, y: 6)
+                    .shadow(color: .black.opacity(scheme == .dark ? 0.15 : 0.025), radius: 2, y: 1)
+            case let .lightweight(radius):
+                surface
+                    .shadow(color: .black.opacity(scheme == .dark ? 0.24 : 0.055), radius: radius, y: 4)
+            }
         }
         .overlay {
             shape
@@ -215,13 +222,13 @@ extension View {
         cornerRadius: CGFloat = 18,
         padding: CGFloat = 16,
         clipContent: Bool? = nil,
-        shadowRadius: CGFloat = 8
+        shadowStyle: GlassCardShadow = .standard
     ) -> some View {
         modifier(GlassCardModifier(
             cornerRadius: cornerRadius,
             padding: padding,
             clipContent: clipContent,
-            shadowRadius: shadowRadius
+            shadowStyle: shadowStyle
         ))
     }
 }
