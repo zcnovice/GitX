@@ -54,8 +54,7 @@ struct BranchesStashesView: View {
                         .buttonStyle(GlassSecondaryButtonStyle(size: isCompact ? .compact : .regular))
 
                         Button {
-                            model.branchStartPoint = nil
-                            model.showCreateBranchSheet = true
+                            model.openCreateBranchSheet()
                         } label: {
                             Label(lang.t("新建分支", "New Branch"), systemImage: "plus")
                         }
@@ -261,6 +260,11 @@ struct BranchesStashesView: View {
                     Task { _ = await store.openWorktree(occupied, from: model.repository, inNewWindow: false) }
                 }
             } else if !branch.isCurrent {
+                if branch.isRemote {
+                    Button(lang.t("基于远程分支新建并跟踪…", "New Tracking Branch…"), systemImage: "plus.circle") {
+                        model.openCreateBranchSheet(from: .remote(branch))
+                    }
+                }
                 Button(lang.t("切换到此分支", "Checkout Branch"), systemImage: "arrow.triangle.branch") {
                     Task { await model.checkoutBranch(branch.name) }
                 }

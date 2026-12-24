@@ -65,8 +65,16 @@ struct CreateBranchSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.appLanguage) private var lang
 
-    @State private var branchName = ""
+    @State private var branchName: String
     @State private var checkoutAfter = true
+    private let source: BranchCreationSource
+
+    init(model: RepositoryWorkspaceModel) {
+        self.model = model
+        let source = model.branchCreationSource
+        self.source = source
+        _branchName = State(initialValue: source.suggestedName)
+    }
 
     private var trimmedBranchName: String {
         branchName.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -81,13 +89,20 @@ struct CreateBranchSheet: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(lang.t("新建分支", "New Branch"))
                         .font(.system(size: 16.5, weight: .bold, design: .rounded))
-                    if let start = model.branchStartPoint {
+                    switch source {
+                    case .remote(let branch):
                         StatusBadgePill(
-                            text: lang.t("基于提交：\(start.prefix(8))", "From commit: \(start.prefix(8))"),
+                            text: lang.t("跟踪远程分支：\(branch.name)", "Track remote branch: \(branch.name)"),
+                            icon: "cloud",
+                            tint: GitXTheme.accentColor(for: accentIndex)
+                        )
+                    case .commit(let hash):
+                        StatusBadgePill(
+                            text: lang.t("基于提交：\(hash.prefix(8))", "From commit: \(hash.prefix(8))"),
                             icon: "number",
                             tint: GitXTheme.accentColor(for: accentIndex)
                         )
-                    } else {
+                    case .current:
                         StatusBadgePill(
                             text: lang.t("基于分支：\(model.statusSummary.currentBranch)", "From branch: \(model.statusSummary.currentBranch)"),
                             icon: "arrow.triangle.branch",
@@ -148,7 +163,7 @@ struct CreateBranchSheet: View {
         let name = trimmedBranchName
         guard !name.isEmpty else { return }
         Task {
-            await model.createBranch(name: name, startPoint: model.branchStartPoint, checkout: checkoutAfter)
+            await model.createBranch(name: name, source: source, checkout: checkoutAfter)
             dismiss()
         }
     }
