@@ -768,12 +768,13 @@ public sealed partial class MainWindow : Window
         if (repo == null || snapshot == null) return;
         await Execute(async () =>
         {
+            var pushAfter = PushAfterCommitOption();
             var dialog = new ContentDialog
             {
                 XamlRoot = Shell.XamlRoot,
                 RequestedTheme = Shell.RequestedTheme,
                 Title = T("提交全部暂存文件？", "Commit all staged files?"),
-                Content = new ScrollViewer
+                Content = Form(new ScrollViewer
                 {
                     MaxHeight = 260,
                     Content = new TextBlock
@@ -781,7 +782,7 @@ public sealed partial class MainWindow : Window
                         TextWrapping = TextWrapping.Wrap,
                         Text = Message.Text + "\n\n" + string.Join("\n", snapshot.Changes.Where(c => c.Staged).Select(c => c.Label))
                     }
-                },
+                }, pushAfter),
                 PrimaryButtonText = T("提交", "Commit"),
                 CloseButtonText = T("取消", "Cancel")
             };
@@ -790,6 +791,7 @@ public sealed partial class MainWindow : Window
             await repo.CommitStaged(Message.Text, snapshot);
             Message.Text = "";
             await Load(repo);
+            if (pushAfter.IsChecked == true) await Push();
         });
     }
 }

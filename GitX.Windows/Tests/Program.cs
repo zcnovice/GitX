@@ -45,9 +45,9 @@ try
     Check(File.Exists(file) && (await repo.Status(token)).Changes.Single() == added, "unstage preserves new file");
     await repo.ToggleStage(added);
     await repo.CommitStaged("初次提交 🚀", await repo.Status(token));
-    var first = (await repo.History(token)).Single();
-    Check(first.Subject == "初次提交 🚀" && first.Lane == 0, "Swift commit graph and title");
-    Check((await repo.Preview(first, token)).Any(l => l.Text == "第二行"), "commit details");
+    var initialCommit = (await repo.History(token)).Single();
+    Check(initialCommit.Subject == "初次提交 🚀" && initialCommit.Lane == 0, "Swift commit graph and title");
+    Check((await repo.Preview(initialCommit, token)).Any(l => l.Text == "第二行"), "commit details");
     await File.AppendAllTextAsync(file, "third\r\n");
     await repo.ToggleStage((await repo.Status(token)).Changes.Single());
     await File.AppendAllTextAsync(file, "fourth\r\n");
@@ -646,6 +646,7 @@ try
         && bashSpec.Arguments.SequenceEqual([$"--cd={cleanRoot}"])
         && pwshSpec.Arguments.SequenceEqual(["-NoExit", "-WorkingDirectory", cleanRoot]),
         "external app launch specs build safe arguments for editors and terminals");
+    await BranchChecks.Run(root, Git, Check);
     using var cancelled = new CancellationTokenSource();
     cancelled.Cancel();
     try { await repo.History(cancelled.Token); throw new Exception("Expected cancellation"); }

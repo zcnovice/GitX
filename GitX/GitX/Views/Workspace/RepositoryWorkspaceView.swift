@@ -115,6 +115,9 @@ struct RepositoryWorkspaceView: View {
             }
             .frame(width: workspaceWidth, height: max(1, workspaceGeo.size.height), alignment: .topLeading)
         }
+        .sheet(item: $model.pendingPush) { choice in
+            BranchPushSheet(model: model, choice: choice)
+        }
         .sheet(isPresented: $model.showCreateBranchSheet) {
             CreateBranchSheet(model: model)
         }
@@ -253,8 +256,7 @@ struct RepositoryWorkspaceView: View {
                                 }
                                 Divider()
                                 Button {
-                                    model.branchStartPoint = nil
-                                    model.showCreateBranchSheet = true
+                                    model.openCreateBranchSheet()
                                 } label: {
                                     Label(lang.t("新建分支...", "New Branch..."), systemImage: "plus")
                                 }
@@ -365,8 +367,7 @@ struct RepositoryWorkspaceView: View {
                             iconOnly: iconOnlySecondaryActions,
                             disabled: model.isBusy
                         ) {
-                            model.branchStartPoint = nil
-                            model.showCreateBranchSheet = true
+                            model.openCreateBranchSheet()
                         }
                     }
                     .padding(3)

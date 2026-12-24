@@ -228,8 +228,9 @@ final class RepositoryWorkspaceModel {
     var isLoadingStats: Bool = false
 
     // Sheets
+    var pendingPush: BranchPush?
     var showCreateBranchSheet: Bool = false
-    var branchStartPoint: String?
+    private(set) var branchCreationSource: BranchCreationSource = .current
     var showSaveStashSheet: Bool = false
     var showCreateTagSheet: Bool = false
     var tagTargetHash: String?
@@ -1176,7 +1177,7 @@ final class RepositoryWorkspaceModel {
 
     // MARK: - Staging & Hunk Actions
 
-    func performAction(_ label: String, operation: @escaping () async throws -> Void) async {
+    func performAction(_ label: String, onFailure: ((Error) -> Void)? = nil, operation: @escaping () async throws -> Void) async {
         isBusy = true
         busyMessage = label
         errorMessage = nil
@@ -1202,6 +1203,10 @@ final class RepositoryWorkspaceModel {
             appStore?.showToast(L10n.t("\(label)完成", "\(label) completed"))
         } catch {
             await refreshStatusAndChanges()
+            if let onFailure {
+                onFailure(error)
+                return
+            }
             if hasConflicts {
                 selectedTab = .changes
                 selectFirstConflictedFile()
@@ -1353,8 +1358,13 @@ final class RepositoryWorkspaceModel {
             isAmend = false
             if shouldPush {
                 busyMessage = L10n.t("正在推送...", "Pushing...")
-                try await GitService.push(at: repository.path)
-                appStore?.showToast(L10n.t("已提交并推送到远端", "Committed and pushed to remote"))
+                if let choice = try await GitService.pushChoice(at: repository.path) {
+                    pendingPush = choice
+                    appStore?.showToast(L10n.t("已提交，请选择推送目标", "Committed. Choose a push destination."))
+                } else {
+                    try await GitService.push(at: repository.path)
+                    appStore?.showToast(L10n.t("已提交并推送到远端", "Committed and pushed to remote"))
+                }
             } else {
                 appStore?.showToast(L10n.t("提交成功", "Commit succeeded"))
             }
@@ -1906,10 +1916,27 @@ final class RepositoryWorkspaceModel {
     }
 
     func push(tags: Bool = false, forceWithLease: Bool = false) async {
+        guard !isBusy, pendingPush == nil else { return }
+        do {
+            if let choice = try await GitService.pushChoice(at: repository.path, tags: tags, forceWithLease: forceWithLease) {
+                pendingPush = choice
+                return
+            }
+        } catch {
+            errorMessage = error.localizedDescription
+            return
+        }
+        guard !isBusy, pendingPush == nil else { return }
         await performAction(forceWithLease ? L10n.t("强推 (with-lease)", "Force push (with-lease)") : L10n.t("推送", "Push")) {
             try await GitService.push(at: self.repository.path, tags: tags, forceWithLease: forceWithLease)
             if self.historyLoadedOnce { await self.loadHistory(reset: true, preserveSelection: true) }
             await self.loadBranchesAndMeta(force: true)
+        }
+    }
+
+    func push(choice: BranchPush, target: BranchPush.Target) async -> String? {
+        await performBranchAction(L10n.t("推送", "Push")) {
+            try await GitService.push(at: self.repository.path, choice: choice, target: target)
         }
     }
 
@@ -2809,11 +2836,73 @@ final class RepositoryWorkspaceModel {
         }
     }
 
-    func createBranch(name: String, startPoint: String?, checkout: Bool) async {
-        await performAction(L10n.t("创建分支 \(name)", "Create branch \(name)")) {
-            try await GitService.createBranch(at: self.repository.path, name: name, startPoint: startPoint, checkout: checkout)
+    func activateRemote(_ remote: GitBranch) async {
+        guard !isBusy, remote.isRemote else { return }
+        switch RemoteBranchRoute.resolve(remote, locals: localBranches, worktrees: worktreeByBranch) {
+        case .create, .choose:
+            openCreateBranchSheet(from: .remote(remote))
+        case .current:
+            appStore?.showToast(L10n.t("已在对应的本地分支", "Already on the tracking branch"))
+        case .openWorktree(let tree):
+            await appStore?.openWorktree(tree, from: repository)
+        case .switchLocal(let local):
+            if let error = await activateLocal(local) {
+                errorMessage = error
+                appStore?.showToast(error, isError: true)
+            }
+        }
+    }
+
+    func activateLocal(_ local: GitBranch) async -> String? {
+        if local.isCurrent { return nil }
+        if let tree = worktreeByBranch[local.localName] {
+            await appStore?.openWorktree(tree, from: repository)
+            return nil
+        }
+        return await performBranchAction(L10n.t("切换至 \(local.localName)", "Switch to \(local.localName)")) {
+            try await GitRunner.shared.run(args: ["switch", "--no-guess", "--", local.localName], in: self.repository.path)
+        }
+    }
+
+    func checkoutDetached(_ remote: GitBranch) async {
+        await performAction(L10n.t("分离检出 \(remote.name)", "Detach at \(remote.name)")) {
+            try await GitRunner.shared.run(args: ["checkout", "--detach", remote.fullRef], in: self.repository.path)
             await self.loadBranchesAndMeta(force: true)
             if self.historyLoadedOnce { await self.loadHistory(reset: true) }
+        }
+    }
+
+    func openCreateBranchSheet(from source: BranchCreationSource = .current) {
+        branchCreationSource = source
+        showCreateBranchSheet = true
+    }
+
+    func performBranchAction(_ label: String, operation: @escaping () async throws -> Void) async -> String? {
+        guard !isBusy else { return L10n.t("正在执行其他操作，请稍后重试。", "Another operation is in progress.") }
+        var failure: String?
+        await performAction(label, onFailure: { failure = BranchActionError.detail($0) }) {
+            try await operation()
+            await self.loadBranchesAndMeta(force: true)
+            if self.historyLoadedOnce { await self.loadHistory(reset: true) }
+        }
+        return failure
+    }
+
+    func refreshBranchSource(remote: String, selected: GitBranch? = nil) async -> String? {
+        guard !isBusy else { return L10n.t("正在执行其他操作，请稍后重试。", "Another operation is in progress.") }
+        var failure: String?
+        await performAction(L10n.t("抓取远程分支", "Fetch remote branches"), onFailure: {
+            failure = BranchActionError.detail($0)
+        }) {
+            try await GitService.fetchBranchSource(at: self.repository.path, remote: remote, selected: selected)
+            await self.loadBranchesAndMeta(force: true)
+        }
+        return failure
+    }
+
+    func createBranch(name: String, source: BranchCreationSource, checkout: Bool, track: Bool = true) async -> String? {
+        await performBranchAction(L10n.t("创建分支 \(name)", "Create branch \(name)")) {
+            try await GitService.createBranch(at: self.repository.path, name: name, source: source, checkout: checkout, track: track)
         }
     }
 

@@ -393,8 +393,7 @@ struct HistoryView: View {
             }
             Divider()
             Button(lang.t("从此提交创建分支...", "Create Branch from Commit..."), systemImage: "arrow.triangle.branch") {
-                model.branchStartPoint = row.commit.hash
-                model.showCreateBranchSheet = true
+                model.openCreateBranchSheet(from: .commit(row.commit.hash))
             }
             Button(lang.t("从此提交创建标签...", "Create Tag from Commit..."), systemImage: "tag") {
                 model.tagTargetHash = row.commit.hash

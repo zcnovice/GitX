@@ -22,24 +22,14 @@ public sealed partial class Repository
 
     public Task<string> Fetch(CancellationToken token) => Git(["fetch", "--all", "--prune"], token);
     public Task<string> Pull(bool rebase) => Git(["pull", rebase ? "--rebase" : "--no-rebase", "--no-edit"], default);
-    public Task<string> Push(string remote, string branch, bool tags, bool lease)
-    {
-        if (branch == "(detached)" || branch.StartsWith('-') || remote.StartsWith('-'))
-            throw new ArgumentException("请先切换本地分支。 / Switch to a local branch first.");
-        List<string> args = ["push", "--set-upstream"];
-        if (tags) args.Add("--tags");
-        if (lease) args.Add("--force-with-lease");
-        args.AddRange(["--", remote, $"refs/heads/{branch}:refs/heads/{branch}"]);
-        return Git(args.ToArray(), default);
-    }
 
     public async Task<string[]> Names(string kind, CancellationToken token)
     {
+        if (kind == "tracking") return (await Branches(token)).Tracking.Select(b => b.Label).ToArray();
         string[] args = kind switch
         {
             "remote" => ["remote"],
             "local" => ["for-each-ref", "--format=%(refname:strip=2)", "refs/heads"],
-            "tracking" => ["for-each-ref", "--format=%(refname:strip=2)", "refs/remotes"],
             "tag" => ["tag", "--list"],
             "stash" => ["stash", "list", "--format=%gd %s"],
             _ => throw new ArgumentException(nameof(kind))
@@ -55,8 +45,8 @@ public sealed partial class Repository
         {
             "create" => ["switch", "-c", name, start],
             "branch" => ["branch", "--", name, start],
-            "switch" => ["switch", name],
-            "track" => ["switch", "--track", name],
+            "switch" => ["switch", "--no-guess", "--", name],
+            "detach" => ["switch", "--detach", "refs/remotes/" + name],
             "merge" => ["merge", "--no-edit", name],
             "delete" => ["branch", "-d", "--", name],
             "tag" => ["tag", "--", name, start],

@@ -460,9 +460,10 @@ public sealed partial class MainWindow
             Header = T("提交说明", "Message"), AcceptsReturn = true,
             Text = ActiveProject.Drafts.GetValueOrDefault(list, list), MaxHeight = 120
         };
+        var pushAfter = PushAfterCommitOption();
         bool accepted = await Ask(ListName(list), Form(message,
             Note(T("提交以下文件的全部工作区内容，包含未暂存部分。", "Commit full working copies including unstaged edits.")),
-            Note(string.Join("\n", files.Select(c => c.Path).Distinct()))), T("只提交此组", "Commit only this list"));
+            Note(string.Join("\n", files.Select(c => c.Path).Distinct())), pushAfter), T("只提交此组", "Commit only this list"));
         ActiveProject.Drafts[list] = message.Text;
         Save();
         if (!accepted) return;
@@ -472,6 +473,7 @@ public sealed partial class MainWindow
             ActiveProject.Drafts.Remove(list);
             Save();
         });
+        if (pushAfter.IsChecked == true) await Push();
     }
 
     private async Task HunkAction(bool discard)

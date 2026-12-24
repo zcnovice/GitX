@@ -1,6 +1,10 @@
 namespace GitX.Client;
 
-public record Worktree(string Path, string Branch, bool Main, bool Locked, bool Stale);
+public record Worktree(string Path, string Branch, bool Main, bool Locked, bool Stale)
+{
+    public bool Detached { get; init; }
+    public bool Occupies(string name) => !Detached && !Stale && Branch == name;
+}
 
 public sealed partial class Repository
 {
@@ -15,7 +19,7 @@ public sealed partial class Repository
             string branch = Value("branch");
             return new Worktree(Path.GetFullPath(Value("worktree")),
                 branch.StartsWith("refs/heads/") ? branch[11..] : Value("HEAD")[..Math.Min(10, Value("HEAD").Length)],
-                index == 0, Has("locked"), Has("prunable"));
+                index == 0, Has("locked"), Has("prunable")) { Detached = Has("detached") };
         }).ToArray();
     }
 

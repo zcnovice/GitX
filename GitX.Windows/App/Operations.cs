@@ -168,7 +168,7 @@ public sealed partial class MainWindow
             Entry(refs, T(zh, en), () => CreateRef(T(zh, en), op));
         New("新建分支", "New branch", "create");
         Choose("切换本地分支", "Switch branch", "switch");
-        Choose("跟踪远程分支", "Track remote branch", "track", "tracking");
+        Entry(refs, T("跟踪远程分支…", "Track remote branch…"), () => NewBranchDialog(selectRemote: true));
         Choose("合并到当前分支", "Merge into current", "merge");
         Choose("删除已合并分支", "Delete merged branch", "delete");
         New("新建标签", "New tag", "tag");
@@ -299,47 +299,7 @@ public sealed partial class MainWindow
             return;
         }
 
-        // Default: New branch ("create")
-        {
-            var locals = await repo.Names("local", lifetime.Token);
-            var dialog = new ContentDialog
-            {
-                PrimaryButtonText = T("创建分支", "Create Branch"),
-                CloseButtonText = T("取消", "Cancel"),
-                DefaultButton = ContentDialogButton.Primary
-            };
-            ConfigureSheetDialog(dialog, 460);
-            var badgeText = start == "HEAD" && snapshot != null
-                ? T($"基于分支：{snapshot.Branch}", $"From branch: {snapshot.Branch}")
-                : T($"基于提交：{start[..Math.Min(8, start.Length)]}", $"From commit: {start[..Math.Min(8, start.Length)]}");
-            var badge = GitXPalette.CreatePillBadge(badgeText, GitXPalette.AccentBrush(dark).Color, GitXPalette.AccentSoftBrush(dark).Color, 10.5);
-            var nameBox = new TextBox { PlaceholderText = T("例如：feat/stats-panel", "e.g. feat/stats-panel"), FontFamily = new FontFamily("Consolas"), CornerRadius = new CornerRadius(8) };
-            var checkoutToggle = new ToggleSwitch { IsOn = true };
-            var warn = SheetWarningBanner(out var warnText);
-            var body = new StackPanel { Spacing = 12, MinWidth = 420 };
-            body.Children.Add(SheetHeader(T("新建分支", "New Branch"), "", "\uE8B7", GitXPalette.AccentBrush(dark).Color, badge));
-            body.Children.Add(SheetCard(
-                SheetFieldRow(T("分支名称", "Branch Name"), nameBox),
-                SheetSwitchRow(T("创建后立即切换", "Checkout After Creating"), T("自动切换到新创建的分支继续开发", "Automatically switch to the new branch"), checkoutToggle)));
-            body.Children.Add(warn);
-            dialog.Content = body;
-
-            void Validate()
-            {
-                var n = nameBox.Text.Trim();
-                string? err = n.Length == 0 ? T("请输入分支名称", "Enter a branch name")
-                    : n.Contains(' ') ? T("分支名称不能包含空格", "Branch name cannot contain spaces")
-                    : n.StartsWith('-') ? T("分支名称不能以 - 开头", "Branch name cannot start with '-'")
-                    : locals.Contains(n, StringComparer.OrdinalIgnoreCase) ? T($"本地已存在同名分支「{n}」", $"Branch '{n}' already exists") : null;
-                SetSheetWarning(warn, warnText, err);
-                dialog.IsPrimaryButtonEnabled = err == null;
-            }
-            nameBox.TextChanged += (_, _) => Validate();
-            Validate();
-            if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
-            var op = checkoutToggle.IsOn ? "create" : "branch";
-            await RunGit(() => repo.Action(op, nameBox.Text.Trim(), start));
-        }
+        await NewBranchDialog();
     }
 
     private async Task ChooseRef(string title, string operation, string kind)
@@ -349,6 +309,7 @@ public sealed partial class MainWindow
         var choice = Choices(repo.Root, names);
         if (!await Ask(title, choice, title)) return;
         string name = names[choice.SelectedIndex];
+        if (operation == "switch") { await ActivateLocal(name); return; }
         if (kind == "stash" && !(await repo.Names(kind, lifetime.Token)).SequenceEqual(names))
             throw new InvalidOperationException(T("贮藏列表已变化", "Stashes changed"));
         await RunGit(() => repo.Action(operation, name));
@@ -365,7 +326,13 @@ public sealed partial class MainWindow
         var remotes = await repo!.Names("remote", lifetime.Token);
         if (remotes.Length == 0) { Notice.Text = T("请先添加远程仓库", "Add a remote first"); return; }
         var dark = IsDark;
-        string branch = snapshot!.Branch;
+        var plan = await repo.PreparePush(lifetime.Token);
+        string branch = plan.Local;
+        if (plan.NeedsChoice)
+        {
+            await ChoosePushDestination(plan);
+            return;
+        }
         var dialog = new ContentDialog
         {
             PrimaryButtonText = T("开始推送", "Push"),
@@ -373,7 +340,8 @@ public sealed partial class MainWindow
             DefaultButton = ContentDialogButton.Primary
         };
         ConfigureSheetDialog(dialog, 460);
-        var remoteCombo = Choices("", remotes, Math.Max(0, Array.IndexOf(remotes, "origin")));
+        var preferred = remotes.Contains(plan.PushRemote) ? plan.PushRemote : "origin";
+        var remoteCombo = Choices("", remotes, Math.Max(0, Array.IndexOf(remotes, preferred)));
         remoteCombo.Header = null;
         var tagsToggle = new ToggleSwitch { IsOn = false };
         var leaseToggle = new ToggleSwitch { IsOn = false };
@@ -386,6 +354,6 @@ public sealed partial class MainWindow
             SheetSwitchRow(T("受保护的强制推送 (--force-with-lease)", "Force with Lease"), T("仅当远端未被他人更新时允许覆盖", "Allow force push only if remote has no new commits"), leaseToggle)));
         dialog.Content = body;
         if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
-        await RunGit(() => repo.Push(remotes[remoteCombo.SelectedIndex], branch, tagsToggle.IsOn, leaseToggle.IsOn));
+        await RunGit(() => repo.Push(plan, PushDestination.Normal, tagsToggle.IsOn, leaseToggle.IsOn, remotes[remoteCombo.SelectedIndex]));
     }
 }
