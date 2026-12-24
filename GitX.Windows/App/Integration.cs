@@ -92,7 +92,7 @@ public sealed partial class MainWindow
         var trees = treesTask.Result;
         var mainPath = trees.FirstOrDefault(t => t.Main)?.Path ?? repo.Root;
         var cleanMain = Path.TrimEndingDirectorySeparator(Path.GetFullPath(mainPath));
-        var occupiedByBranch = trees.Where(t => !string.IsNullOrEmpty(t.Branch))
+        var occupiedByBranch = trees.Where(t => !t.Stale && !t.Detached && !string.IsNullOrEmpty(t.Branch))
             .GroupBy(t => t.Branch, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.First().Path, StringComparer.OrdinalIgnoreCase);
 

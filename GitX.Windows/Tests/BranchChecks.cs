@@ -50,6 +50,21 @@ internal static class BranchChecks
         var other = branches.Tracking.Single(b => b.Remote == "origin");
         check(tracked.AutomaticLocal(source)?.Name == "feat/demo" && tracked.AutomaticLocal(other) == null &&
             await Rejects<InvalidOperationException>(() => repo.SetMissingUpstream(untracked, other)), "preserve existing tracking with stale selection");
+        var nextSource = branches.Tracking.Single(b => b.Name == "pr/14");
+        check(BranchRef.SuggestedLocalName(source.Name, source, nextSource) == "pr/14"
+            && BranchRef.SuggestedLocalName("my-work", source, nextSource) == "my-work"
+            && BranchRef.SuggestedLocalName("my-work", source, null) == "my-work",
+            "remote selection only updates an untouched name");
+        string sibling = Path.Combine(path, "occupied");
+        await repo.AddTree(sibling, null, "feat/demo", false);
+        var occupied = (await repo.Worktrees(default)).Single(w => w.Occupies("feat/demo"));
+        check(occupied.Path == (await Repository.Open(sibling, default)).Root && tracked.AutomaticLocal(source)?.Name == occupied.Branch,
+            "unique upstream points to the existing worktree");
+        await repo.ManageTree(occupied, "remove");
+        await repo.AddTree(sibling, null, "HEAD", true);
+        var detached = (await repo.Worktrees(default)).Single(w => w.Detached);
+        check(!detached.Occupies(detached.Branch), "detached worktree does not occupy a branch named after its short hash");
+        await repo.ManageTree(detached, "remove");
         await repo.CreateBranch("plain", false, source, track: false);
         await repo.CreateBranch("pinned", false, commit: source.Hash[..10]);
         var after = await repo.Branches(default);

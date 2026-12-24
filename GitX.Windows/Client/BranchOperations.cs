@@ -4,6 +4,11 @@ public sealed record BranchRef(string FullRef, string Name, string? Remote, stri
     string? Upstream, bool Current)
 {
     public string Label => Remote == null ? Name : $"{Remote}/{Name}";
+    public string? UpstreamLabel => Upstream?.StartsWith("refs/remotes/", StringComparison.Ordinal) == true
+        ? Upstream["refs/remotes/".Length..] : Upstream;
+
+    public static string SuggestedLocalName(string input, BranchRef? previous, BranchRef? next) =>
+        string.IsNullOrWhiteSpace(input) || input == previous?.Name ? next?.Name ?? "" : input;
 }
 
 public sealed record BranchCatalog(string[] Remotes, BranchRef[] Local, BranchRef[] Tracking)

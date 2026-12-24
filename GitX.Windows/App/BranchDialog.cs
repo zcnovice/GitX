@@ -25,7 +25,6 @@ public sealed partial class MainWindow
         if (remoteLabel != null && selected == null)
             throw new InvalidOperationException(T("所选远程分支已失效，请刷新。", "Remote branch unavailable. Refresh and retry."));
         string mode = selected != null || selectRemote ? "remote" : commit != null ? "commit" : "current";
-        string suggested = selected?.Name ?? "";
         string? resolved = null;
         bool working = false, closed = false, refresh = false;
         string? openTree = null;
@@ -37,7 +36,7 @@ public sealed partial class MainWindow
             IsPrimaryButtonEnabled = false
         };
         ConfigureSheetDialog(dialog, 540);
-        var name = new TextBox { Text = suggested, PlaceholderText = "feat/demo" };
+        var name = new TextBox { Text = selected?.Name ?? "", PlaceholderText = "feat/demo" };
         var track = new CheckBox { Content = T("跟踪远程分支", "Track remote"), IsChecked = true };
         var checkout = new CheckBox { Content = T("创建后立即切换", "Switch after creating"), IsChecked = true };
         var fetch = new CheckBox { Content = T("创建前抓取此分支的最新提交", "Fetch latest tip before creating") };
@@ -45,6 +44,7 @@ public sealed partial class MainWindow
         var fetched = Note("");
         var remote = Choices("", catalog.Remotes, Array.IndexOf(catalog.Remotes, selected?.Remote ?? "origin"));
         remote.Header = null;
+        remote.PlaceholderText = T("未配置远程仓库", "No remote configured");
         var search = new TextBox { PlaceholderText = T("搜索远程分支、提交哈希或标题", "Search branches, hashes or subjects") };
         var picker = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch,
             PlaceholderText = T("选择远程分支", "Select remote branch") };
@@ -116,9 +116,8 @@ public sealed partial class MainWindow
             existing.Children.Add(rename);
             foreach (var local in candidates)
             {
-                var tree = trees.FirstOrDefault(t => !t.Stale && t.Branch == local.Name);
-                var upstream = local.Upstream?.StartsWith("refs/remotes/") == true ? local.Upstream["refs/remotes/".Length..]
-                    : local.Upstream ?? T("未设置上游", "No upstream");
+                var tree = trees.FirstOrDefault(t => t.Occupies(local.Name));
+                var upstream = local.UpstreamLabel ?? T("未设置上游", "No upstream");
                 existing.Children.Add(Note($"{local.Name}  →  {upstream}"));
                 if (local.Upstream != null && local.Upstream != source.FullRef)
                     existing.Children.Add(Note(T("已跟踪其他上游，切换会保留原跟踪关系。", "Switching keeps the existing upstream.")));
@@ -216,9 +215,9 @@ public sealed partial class MainWindow
         }
         void SelectBranch(int index)
         {
+            var previous = selected;
             selected = index < 0 || index >= results.Length ? null : results[index];
-            if (LocalName().Length == 0 || LocalName() == suggested) name.Text = selected?.Name ?? "";
-            suggested = selected?.Name ?? "";
+            name.Text = BranchRef.SuggestedLocalName(name.Text, previous, selected);
             ExistingBranches();
             Validate();
         }
@@ -247,6 +246,7 @@ public sealed partial class MainWindow
             if (!dialog.IsPrimaryButtonEnabled) return;
             var source = mode == "remote" ? selected : null;
             var pinned = mode == "commit" ? resolved : null;
+            if ((mode == "remote" && source == null) || (mode == "commit" && pinned == null)) return;
             var branchName = LocalName();
             await Perform(async () =>
             {

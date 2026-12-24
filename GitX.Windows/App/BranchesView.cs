@@ -28,7 +28,7 @@ public sealed partial class MainWindow
     {
         var current = repo!;
         var trees = await current.Worktrees(lifetime.Token);
-        var occupied = trees.FirstOrDefault(t => !t.Stale && t.Branch == name);
+        var occupied = trees.FirstOrDefault(t => t.Occupies(name));
         if (occupied != null) await Switch(occupied.Path);
         else await RunGit(() => current.Action("switch", name));
     }
@@ -55,8 +55,9 @@ public sealed partial class MainWindow
         Worktree[] trees = [];
         try
         {
-            locals = await repo.Names("local", lifetime.Token);
-            remotes = await repo.Names("tracking", lifetime.Token);
+            var catalog = await repo.Branches(lifetime.Token);
+            locals = catalog.Local.Select(b => b.Name).ToArray();
+            remotes = catalog.Tracking.Select(b => b.Label).ToArray();
             tags = await repo.Names("tag", lifetime.Token);
             stashes = await repo.Names("stash", lifetime.Token);
             trees = await repo.Worktrees(lifetime.Token);
@@ -407,14 +408,13 @@ public sealed partial class MainWindow
                 foreach (var local in locals)
                 {
                     var b = local.Name;
-                    var upstream = local.Upstream?.StartsWith("refs/remotes/") == true
-                        ? local.Upstream["refs/remotes/".Length..] : local.Upstream;
+                    var upstream = local.UpstreamLabel;
                     var subtitle = upstream == null ? T("未设置上游", "No upstream") : $"↑ {upstream}";
                     if (local.Current)
                         AddRow(b, subtitle, T("当前", "Current"));
                     else
                         AddRow(b, subtitle, null,
-                            (trees.Any(t => !t.Stale && t.Branch == b) ? T("前往工作树", "Open worktree") : T("切换", "Switch"), () => ActivateLocal(b), false),
+                            (trees.Any(t => t.Occupies(b)) ? T("前往工作树", "Open worktree") : T("切换", "Switch"), () => ActivateLocal(b), false),
                             (T("合并到当前", "Merge"), () => RunGit(() => repo.Action("merge", b)), false),
                             (T("删除", "Delete"), () => RunGit(() => repo.Action("delete", b)), true));
                 }
