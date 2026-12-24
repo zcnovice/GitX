@@ -3,6 +3,7 @@ using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Input;
 using Windows.UI;
 
 namespace GitX.Desktop;
@@ -10,6 +11,40 @@ namespace GitX.Desktop;
 public sealed partial class MainWindow
 {
     private readonly HashSet<string> collapsedBranchSections = new(StringComparer.OrdinalIgnoreCase) { "remotes", "tags" };
+
+    private async Task ActivateRemote(string label)
+    {
+        var current = repo!;
+        var catalog = await current.Branches(lifetime.Token);
+        var source = catalog.Tracking.FirstOrDefault(b => b.Label == label);
+        if (source == null) throw new InvalidOperationException(T("分支已失效，请刷新。", "Branch unavailable. Refresh and retry."));
+        var local = catalog.AutomaticLocal(source);
+        if (local == null) await NewBranchDialog(remoteLabel: label);
+        else if (local.Current) Notice.Text = T($"已在跟踪分支 {local.Name}", $"Already on {local.Name}");
+        else await ActivateLocal(local.Name);
+    }
+
+    private async Task ActivateLocal(string name)
+    {
+        var current = repo!;
+        var trees = await current.Worktrees(lifetime.Token);
+        var occupied = trees.FirstOrDefault(t => !t.Stale && t.Branch == name);
+        if (occupied != null) await Switch(occupied.Path);
+        else await RunGit(() => current.Action("switch", name));
+    }
+
+    private MenuFlyout RemoteMenu(string label)
+    {
+        var menu = new MenuFlyout();
+        Entry(menu, T("切换或跟踪", "Switch or track"), () => ActivateRemote(label));
+        Entry(menu, T("基于远程分支新建并跟踪…", "New tracking branch…"), () => NewBranchDialog(remoteLabel: label));
+        Entry(menu, T("检出远程分支（分离 HEAD）", "Checkout remote (detached HEAD)"),
+            () => RunGit(() => repo!.Action("detach", label)));
+        Entry(menu, T("与当前分支对比", "Compare with current"), () =>
+            ShowCompareResult(new CompareEndpoint("branch", snapshot?.Branch ?? "HEAD", snapshot?.Branch ?? "HEAD"),
+                new CompareEndpoint("remote", label, label), true));
+        return menu;
+    }
 
     private async Task RenderBranchDrawer()
     {
@@ -100,7 +135,7 @@ public sealed partial class MainWindow
             BranchDrawerHost.Children.Add(itemsPanel);
         }
 
-        Button DrawerItem(string text, bool active, Func<Task> action, Color? dot = null, MenuFlyout? contextMenu = null)
+        Button DrawerItem(string text, bool active, Func<Task> action, Color? dot = null, MenuFlyout? contextMenu = null, bool doubleTap = false)
         {
             var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7 };
             if (dot != null)
@@ -125,7 +160,23 @@ public sealed partial class MainWindow
                 Background = active ? GitXPalette.ChangeSoftBrush('A', dark) : new SolidColorBrush(Colors.Transparent),
                 ContextFlyout = contextMenu
             };
-            btn.Click += async (_, _) => await Execute(action);
+            if (doubleTap)
+            {
+                btn.IsDoubleTapEnabled = true;
+                btn.AddHandler(UIElement.DoubleTappedEvent, new DoubleTappedEventHandler(async (_, e) =>
+                {
+                    e.Handled = true;
+                    await Execute(action);
+                }), true);
+                btn.KeyDown += async (_, e) =>
+                {
+                    if (e.Key != Windows.System.VirtualKey.Enter) return;
+                    e.Handled = true;
+                    await Execute(action);
+                };
+                ToolTipService.SetToolTip(btn, T($"双击切换或跟踪 {text}", $"Double-click to switch or track {text}"));
+            }
+            else btn.Click += async (_, _) => await Execute(action);
             return btn;
         }
 
@@ -138,7 +189,7 @@ public sealed partial class MainWindow
                 var m = new MenuFlyout();
                 if (!current)
                 {
-                    Entry(m, T("切换到此分支", "Switch to branch"), () => RunGit(() => repo.Action("switch", name)));
+                    Entry(m, T("切换到此分支", "Switch to branch"), () => ActivateLocal(name));
                     Entry(m, T("合并到当前分支", "Merge into current"), () => RunGit(() => repo.Action("merge", name)));
                 }
                 Entry(m, T("与当前分支对比", "Compare with current"), () =>
@@ -150,7 +201,7 @@ public sealed partial class MainWindow
                     Entry(m, T("删除已合并分支", "Delete merged branch"), () => RunGit(() => repo.Action("delete", name)));
                 }
                 panel.Children.Add(DrawerItem(name, current, () =>
-                    current ? Task.CompletedTask : RunGit(() => repo.Action("switch", name)),
+                    current ? Task.CompletedTask : ActivateLocal(name),
                     current ? GitXPalette.ChangeColor('A', dark) : null, m));
             }
         }, () => CreateRef(T("新建分支", "New branch"), "create"));
@@ -209,13 +260,7 @@ public sealed partial class MainWindow
         {
             foreach (var r in remotes.Take(200))
             {
-                var remoteRef = r;
-                var m = new MenuFlyout();
-                Entry(m, T("检出并跟踪", "Track branch"), () => RunGit(() => repo.Action("track", remoteRef)));
-                Entry(m, T("与当前分支对比", "Compare with current"), () =>
-                    ShowCompareResult(new CompareEndpoint("branch", snapshot?.Branch ?? "HEAD", snapshot?.Branch ?? "HEAD"),
-                        new CompareEndpoint("remote", remoteRef, remoteRef), true));
-                panel.Children.Add(DrawerItem(remoteRef, false, () => RunGit(() => repo.Action("track", remoteRef)), null, m));
+                panel.Children.Add(DrawerItem(r, false, () => ActivateRemote(r), null, RemoteMenu(r), doubleTap: true));
             }
         });
 
@@ -250,8 +295,9 @@ public sealed partial class MainWindow
         BranchesHost.Children.Clear();
         if (repo == null) return;
         var dark = IsDark;
-        var locals = await repo.Names("local", lifetime.Token);
-        var remotes = await repo.Names("tracking", lifetime.Token);
+        var catalog = await repo.Branches(lifetime.Token);
+        var locals = catalog.Local;
+        var remotes = catalog.Tracking;
         var tags = await repo.Names("tag", lifetime.Token);
         var stashes = await repo.Names("stash", lifetime.Token);
         var trees = await repo.Worktrees(lifetime.Token);
@@ -316,7 +362,7 @@ public sealed partial class MainWindow
         };
         var listPanel = new StackPanel { Spacing = 8 };
 
-        void AddRow(string title, string subtitle, string? badge, params (string Label, Func<Task> Action, bool Danger)[] actions)
+        StackPanel AddRow(string title, string subtitle, string? badge, params (string Label, Func<Task> Action, bool Danger)[] actions)
         {
             var row = new Grid { ColumnSpacing = 10, Padding = new Thickness(12, 10, 12, 10) };
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -352,19 +398,23 @@ public sealed partial class MainWindow
                 Background = GitXPalette.PillBrush(dark), CornerRadius = new CornerRadius(10),
                 Child = row
             });
+            return info;
         }
 
         switch (branchSubTab)
         {
             case "local":
-                foreach (var b in locals)
+                foreach (var local in locals)
                 {
-                    bool current = snapshot?.Branch == b;
-                    if (current)
-                        AddRow(b, T("当前检出分支", "Checked out"), T("当前", "Current"));
+                    var b = local.Name;
+                    var upstream = local.Upstream?.StartsWith("refs/remotes/") == true
+                        ? local.Upstream["refs/remotes/".Length..] : local.Upstream;
+                    var subtitle = upstream == null ? T("未设置上游", "No upstream") : $"↑ {upstream}";
+                    if (local.Current)
+                        AddRow(b, subtitle, T("当前", "Current"));
                     else
-                        AddRow(b, T("本地分支", "Local branch"), null,
-                            (T("切换", "Switch"), () => RunGit(() => repo.Action("switch", b)), false),
+                        AddRow(b, subtitle, null,
+                            (trees.Any(t => !t.Stale && t.Branch == b) ? T("前往工作树", "Open worktree") : T("切换", "Switch"), () => ActivateLocal(b), false),
                             (T("合并到当前", "Merge"), () => RunGit(() => repo.Action("merge", b)), false),
                             (T("删除", "Delete"), () => RunGit(() => repo.Action("delete", b)), true));
                 }
@@ -409,8 +459,13 @@ public sealed partial class MainWindow
                 if (remotes.Length == 0)
                     listPanel.Children.Add(new TextBlock { Text = T("暂无远程分支", "No remote branches"), Foreground = GitXPalette.TextSecondary(dark), Margin = new Thickness(8) });
                 foreach (var r in remotes)
-                    AddRow(r, T("远程跟踪分支", "Remote branch"), null,
-                        (T("检出并跟踪", "Track"), () => RunGit(() => repo.Action("track", r)), false));
+                {
+                    var info = AddRow(r.Label, $"{r.Hash[..8]}  {r.Subject}", null,
+                        (T("切换或跟踪", "Switch or track"), () => ActivateRemote(r.Label), false));
+                    info.Background = new SolidColorBrush(Colors.Transparent);
+                    info.ContextFlyout = RemoteMenu(r.Label);
+                    info.DoubleTapped += async (_, _) => await Execute(() => ActivateRemote(r.Label));
+                }
                 break;
         }
         card.Child = listPanel;

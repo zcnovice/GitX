@@ -309,6 +309,7 @@ public sealed partial class MainWindow
         var choice = Choices(repo.Root, names);
         if (!await Ask(title, choice, title)) return;
         string name = names[choice.SelectedIndex];
+        if (operation == "switch") { await ActivateLocal(name); return; }
         if (kind == "stash" && !(await repo.Names(kind, lifetime.Token)).SequenceEqual(names))
             throw new InvalidOperationException(T("贮藏列表已变化", "Stashes changed"));
         await RunGit(() => repo.Action(operation, name));
