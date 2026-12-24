@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Net;
 using System.Security.Cryptography;
 using System.Text.Json;
 
@@ -9,10 +11,88 @@ public enum ReleaseCheckStatus { UpToDate, Available, NoWindowsAsset }
 
 public sealed record ReleaseCheckResult(ReleaseCheckStatus Status, Version? LatestVersion, Release? Release);
 
+public sealed class ReleaseCheckCache
+{
+    private readonly object gate = new();
+    private readonly Dictionary<string, (string ETag, string Json)> entries = new(StringComparer.Ordinal);
+
+    public bool TryGet(string key, out string etag, out string json)
+    {
+        lock (gate)
+        {
+            if (entries.TryGetValue(key, out var entry))
+            {
+                etag = entry.ETag;
+                json = entry.Json;
+                return true;
+            }
+        }
+        etag = "";
+        json = "";
+        return false;
+    }
+
+    public void Set(string key, string? etag, string json)
+    {
+        lock (gate)
+        {
+            if (!string.IsNullOrWhiteSpace(etag)) entries[key] = (etag, json);
+            else entries.Remove(key);
+        }
+    }
+}
+
 public sealed record Release(Version Version, string Notes, Uri Download, long Size, string Digest)
 {
     public const string RepositoryUrl = "https://github.com/zcnovice/GitX";
+    public const string LatestManifestUrl = RepositoryUrl + "/releases/latest/download/latest.json";
+    public const string LatestApiUrl = "https://api.github.com/repos/zcnovice/GitX/releases/latest";
+    public const string LatestRedirectUrl = RepositoryUrl + "/releases/latest";
     private const long MaxSize = 1024L * 1024 * 1024;
+    private static readonly ReleaseCheckCache DefaultCache = new();
+
+    public static Version? ParseVersionFromRedirectUri(Uri? uri)
+    {
+        if (uri == null) return null;
+        var segments = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        for (var i = 1; i < segments.Length - 1; i++)
+        {
+            if (!string.Equals(segments[i - 1], "releases", StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(segments[i], "tag", StringComparison.OrdinalIgnoreCase))
+                continue;
+            var tag = Uri.UnescapeDataString(segments[i + 1]).Trim();
+            if (!tag.StartsWith('v') || !Version.TryParse(tag[1..], out var version)
+                || version.Build < 0 || version.Revision >= 0 || tag != "v" + version)
+                return null;
+            return version;
+        }
+        return null;
+    }
+
+    public static string? FormatRateLimitReset(HttpResponseMessage response, DateTimeOffset? now = null)
+    {
+        if (!response.Headers.TryGetValues("X-RateLimit-Reset", out var values)) return null;
+        var raw = values.FirstOrDefault()?.Trim();
+        if (!long.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var unix) || unix <= 0)
+            return null;
+        var resetLocal = DateTimeOffset.FromUnixTimeSeconds(unix).ToLocalTime();
+        var nowLocal = (now ?? DateTimeOffset.Now).ToLocalTime();
+        var format = resetLocal.Date == nowLocal.Date ? "HH:mm" : "yyyy-MM-dd HH:mm";
+        return resetLocal.ToString(format, CultureInfo.InvariantCulture);
+    }
+
+    private static bool IsRateLimited(HttpResponseMessage response) =>
+        response.StatusCode == HttpStatusCode.TooManyRequests
+        || (response.StatusCode == HttpStatusCode.Forbidden
+            && response.Headers.TryGetValues("X-RateLimit-Remaining", out var rem)
+            && rem.Contains("0"));
+
+    private static string? ReadETag(HttpResponseMessage response)
+    {
+        if (response.Headers.ETag != null) return response.Headers.ETag.ToString();
+        if (response.Headers.TryGetValues("ETag", out var values)) return values.FirstOrDefault();
+        return null;
+    }
 
     public static ReleaseCheckResult ParseCheck(string json, Version installed)
     {
@@ -43,23 +123,110 @@ public sealed record Release(Version Version, string Notes, Uri Download, long S
 
     public static Release? Parse(string json, Version installed) => ParseCheck(json, installed).Release;
 
-    public static async Task<ReleaseCheckResult> CheckLatest(HttpClient http, Version installed, CancellationToken token)
+    public static Task<ReleaseCheckResult> CheckLatest(HttpClient http, Version installed, CancellationToken token) =>
+        CheckLatest(http, installed, token, DefaultCache);
+
+    public static async Task<ReleaseCheckResult> CheckLatest(
+        HttpClient http,
+        Version installed,
+        CancellationToken token,
+        ReleaseCheckCache? cache)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, "https://api.github.com/repos/zcnovice/GitX/releases/latest");
-        request.Headers.UserAgent.ParseAdd("GitX-Windows/" + installed);
+        var userAgent = "GitX-Windows/" + installed;
+
+        // 1. Primary: static latest.json release asset (bypasses api.github.com IP rate limits)
+        try
+        {
+            using var manifestRequest = new HttpRequestMessage(HttpMethod.Get, LatestManifestUrl);
+            manifestRequest.Headers.UserAgent.ParseAdd(userAgent);
+            manifestRequest.Headers.Accept.ParseAdd("application/json");
+            string cachedManifestETag = "", cachedManifestJson = "";
+            var hasManifestCache = cache != null && cache.TryGet("manifest", out cachedManifestETag, out cachedManifestJson);
+            if (hasManifestCache)
+                manifestRequest.Headers.TryAddWithoutValidation("If-None-Match", cachedManifestETag);
+
+            using var manifestResponse = await http.SendAsync(manifestRequest, token).ConfigureAwait(false);
+            if (manifestResponse.StatusCode == HttpStatusCode.NotModified && hasManifestCache)
+                return ParseCheck(cachedManifestJson, installed);
+            if (manifestResponse.IsSuccessStatusCode)
+            {
+                var manifestJson = await manifestResponse.Content.ReadAsStringAsync(token).ConfigureAwait(false);
+                var result = ParseCheck(manifestJson, installed);
+                cache?.Set("manifest", ReadETag(manifestResponse), manifestJson);
+                return result;
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or InvalidDataException or InvalidOperationException or TaskCanceledException)
+        {
+            // Fall through to GitHub REST API for older releases without latest.json or transient manifest failures.
+        }
+
+        // 2. Fallback: GitHub REST API (with ETag cache and rate-limit fallback)
+        using var request = new HttpRequestMessage(HttpMethod.Get, LatestApiUrl);
+        request.Headers.UserAgent.ParseAdd(userAgent);
         request.Headers.Accept.ParseAdd("application/vnd.github+json");
         request.Headers.Add("X-GitHub-Api-Version", "2022-11-28");
+        string apiETag = "", apiCachedJson = "";
+        var hasApiCache = cache != null && cache.TryGet("api", out apiETag, out apiCachedJson);
+        if (hasApiCache)
+            request.Headers.TryAddWithoutValidation("If-None-Match", apiETag);
+
         using var response = await http.SendAsync(request, token).ConfigureAwait(false);
-        if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+        if (response.StatusCode == HttpStatusCode.NotModified && hasApiCache)
+            return ParseCheck(apiCachedJson, installed);
+        if (response.StatusCode == HttpStatusCode.NotFound)
             throw new IOException("暂未找到已发布的正式版本。 / No published release found.");
-        if (response.StatusCode == System.Net.HttpStatusCode.TooManyRequests
-            || (response.StatusCode == System.Net.HttpStatusCode.Forbidden
-                && response.Headers.TryGetValues("X-RateLimit-Remaining", out var rem)
-                && rem.Contains("0")))
+        if (IsRateLimited(response))
+        {
+            var resetText = FormatRateLimitReset(response);
+            var detectedVersion = await ProbeLatestVersionViaRedirect(http, userAgent, token).ConfigureAwait(false);
+            if (detectedVersion != null)
+            {
+                if (detectedVersion <= installed)
+                    return new(ReleaseCheckStatus.UpToDate, detectedVersion, null);
+                if (resetText != null)
+                    throw new IOException(
+                        $"发现新版本 v{detectedVersion}，但 GitHub API 请求频率已达上限（预计 {resetText} 恢复），请稍后重试或直接打开发布页下载。 / Found v{detectedVersion}, but GitHub API rate limit reached (resets around {resetText}).");
+                throw new IOException(
+                    $"发现新版本 v{detectedVersion}，但 GitHub API 请求频率已达上限，请稍后重试或直接打开发布页下载。 / Found v{detectedVersion}, but GitHub API rate limit reached.");
+            }
+            if (resetText != null)
+                throw new IOException(
+                    $"GitHub API 请求频率已达上限（预计 {resetText} 恢复），请稍后重试或直接打开发布页下载。 / GitHub API rate limit reached (resets around {resetText}).");
             throw new IOException("GitHub API 请求频率已达上限，请稍后重试或直接打开发布页下载。 / GitHub API rate limit reached.");
+        }
         if (!response.IsSuccessStatusCode)
             throw new HttpRequestException($"HTTP {(int)response.StatusCode} {response.ReasonPhrase}", null, response.StatusCode);
-        return ParseCheck(await response.Content.ReadAsStringAsync(token).ConfigureAwait(false), installed);
+        var json = await response.Content.ReadAsStringAsync(token).ConfigureAwait(false);
+        var apiResult = ParseCheck(json, installed);
+        cache?.Set("api", ReadETag(response), json);
+        return apiResult;
+    }
+
+    private static async Task<Version?> ProbeLatestVersionViaRedirect(HttpClient http, string userAgent, CancellationToken token)
+    {
+        try
+        {
+            using var headRequest = new HttpRequestMessage(HttpMethod.Head, LatestRedirectUrl);
+            headRequest.Headers.UserAgent.ParseAdd(userAgent);
+            using var headResponse = await http.SendAsync(headRequest, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
+            var redirectUri = headResponse.Headers.Location is { } location
+                ? (location.IsAbsoluteUri ? location : new Uri(new Uri(LatestRedirectUrl), location))
+                : headResponse.RequestMessage?.RequestUri;
+            return ParseVersionFromRedirectUri(redirectUri);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     public static async Task<Release?> Latest(HttpClient http, Version installed, CancellationToken token) =>

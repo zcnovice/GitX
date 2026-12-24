@@ -100,7 +100,13 @@ jobs:
     if: needs.winui.outputs.release_tag != ''
     permissions:
       contents: write
+    concurrency:
+      group: release-manifest-${{ needs.winui.outputs.release_tag }}
+      cancel-in-progress: false
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.winui.outputs.release_tag }}
       - name: Download Windows installer artifacts
         uses: actions/download-artifact@v4
         with:
@@ -117,3 +123,6 @@ jobs:
           test -f "$exe"
           test -f "$sha"
           gh release upload "$RELEASE_TAG" "$exe" "$sha" --clobber
+          gh api "repos/${GH_REPO}/releases/tags/${RELEASE_TAG}" > dist/release.json
+          python3 .github/scripts/generate_latest_manifest.py --input dist/release.json --sha256-dir dist --output dist/latest.json
+          gh release upload "$RELEASE_TAG" dist/latest.json --clobber

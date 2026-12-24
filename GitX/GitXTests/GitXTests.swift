@@ -1360,6 +1360,204 @@ struct AppUpdateServiceTests {
         #expect(reloaded.autoCheckUpdates == false)
         #expect(reloaded.skippedUpdateVersion == "0.1.9")
     }
+
+    private static func sampleReleaseJSON(
+        tag: String = "v0.2.1",
+        downloadURL: String? = nil,
+        draft: Bool = false,
+        prerelease: Bool = false
+    ) -> Data {
+        let validSHA = "822508f74984d5baadfb43cbf400000000000000000000000000000000abcdef"
+        let url = downloadURL ?? "https://github.com/zcnovice/GitX/releases/download/\(tag)/GitX-\(tag).dmg"
+        let json = """
+        {
+            "tag_name": "\(tag)",
+            "name": "GitX \(tag)",
+            "body": "Release notes for \(tag)",
+            "html_url": "https://github.com/zcnovice/GitX/releases/tag/\(tag)",
+            "published_at": "2026-12-24T08:00:00Z",
+            "draft": \(draft),
+            "prerelease": \(prerelease),
+            "assets": [
+                {
+                    "name": "GitX-\(tag).dmg",
+                    "browser_download_url": "\(url)",
+                    "size": 5431234,
+                    "content_type": "application/x-apple-diskimage",
+                    "digest": "sha256:\(validSHA)"
+                }
+            ]
+        }
+        """
+        return Data(json.utf8)
+    }
+
+    private static func httpResponse(url: URL, statusCode: Int, headers: [String: String] = [:]) -> HTTPURLResponse {
+        HTTPURLResponse(url: url, statusCode: statusCode, httpVersion: "HTTP/1.1", headerFields: headers)!
+    }
+
+    private actor RequestRecorder {
+        var requests: [URLRequest] = []
+        func record(_ request: URLRequest) { requests.append(request) }
+        func snapshot() -> [URLRequest] { requests }
+    }
+
+    @Test func prefersStaticManifestAndSkipsGitHubAPI() async throws {
+        let manifestData = Self.sampleReleaseJSON(tag: "v0.2.1")
+        let recorder = RequestRecorder()
+
+        let outcome = try await AppUpdateService.fetchLatestRelease(
+            currentVersion: "0.2.0",
+            etag: nil,
+            etagSource: nil,
+            cachedData: nil,
+            transport: { request in
+                await recorder.record(request)
+                if request.url == AppUpdateService.latestManifestEndpoint {
+                    return (manifestData, Self.httpResponse(url: request.url!, statusCode: 200, headers: ["ETag": "\"m-v021\""]))
+                }
+                Issue.record("Unexpected fallback request to \(String(describing: request.url))")
+                return (Data(), Self.httpResponse(url: request.url!, statusCode: 500))
+            },
+            redirectProbe: { _, _ in nil }
+        )
+
+        let requests = await recorder.snapshot()
+        #expect(requests.count == 1)
+        #expect(requests[0].url == AppUpdateService.latestManifestEndpoint)
+        if case let .release(release, etag, source, rawData) = outcome {
+            #expect(release.tagName == "v0.2.1")
+            #expect(etag == "\"m-v021\"")
+            #expect(source == .manifest)
+            #expect(rawData == manifestData)
+        } else {
+            Issue.record("Expected release outcome from manifest")
+        }
+    }
+
+    @Test func usesManifestETagCacheOn304() async throws {
+        let cached = Self.sampleReleaseJSON(tag: "v0.2.0")
+        let recorder = RequestRecorder()
+
+        let outcome = try await AppUpdateService.fetchLatestRelease(
+            currentVersion: "0.2.0",
+            etag: "\"m-v020\"",
+            etagSource: .manifest,
+            cachedData: cached,
+            transport: { request in
+                await recorder.record(request)
+                return (Data(), Self.httpResponse(url: request.url!, statusCode: 304))
+            },
+            redirectProbe: { _, _ in nil }
+        )
+
+        let requests = await recorder.snapshot()
+        #expect(requests.count == 1)
+        #expect(requests[0].value(forHTTPHeaderField: "If-None-Match") == "\"m-v020\"")
+        if case let .release(release, etag, source, _) = outcome {
+            #expect(release.tagName == "v0.2.0")
+            #expect(etag == "\"m-v020\"")
+            #expect(source == .manifest)
+        } else {
+            Issue.record("Expected cached release outcome on 304")
+        }
+    }
+
+    @Test func fallsBackToGitHubAPIWhenManifestReturns404WithoutSendingManifestETag() async throws {
+        let apiData = Self.sampleReleaseJSON(tag: "v0.2.1")
+        let recorder = RequestRecorder()
+
+        let outcome = try await AppUpdateService.fetchLatestRelease(
+            currentVersion: "0.2.0",
+            etag: "\"manifest-etag\"",
+            etagSource: .manifest,
+            cachedData: apiData,
+            transport: { request in
+                await recorder.record(request)
+                if request.url == AppUpdateService.latestManifestEndpoint {
+                    return (Data(), Self.httpResponse(url: request.url!, statusCode: 404))
+                }
+                return (apiData, Self.httpResponse(url: request.url!, statusCode: 200, headers: ["ETag": "\"api-etag\""]))
+            },
+            redirectProbe: { _, _ in nil }
+        )
+
+        let requests = await recorder.snapshot()
+        #expect(requests.count == 2)
+        #expect(requests[0].url == AppUpdateService.latestManifestEndpoint)
+        #expect(requests[1].url == AppUpdateService.latestReleaseEndpoint)
+        #expect(requests[1].value(forHTTPHeaderField: "If-None-Match") == nil)
+        if case let .release(release, etag, source, _) = outcome {
+            #expect(release.tagName == "v0.2.1")
+            #expect(etag == "\"api-etag\"")
+            #expect(source == .api)
+        } else {
+            Issue.record("Expected fallback release outcome from API")
+        }
+    }
+
+    @Test func handlesRateLimitWithRedirectProbeForUpToDateAndNewerVersionWithResetTime() async throws {
+        let resetUnix = String(Int(Date().addingTimeInterval(1800).timeIntervalSince1970))
+        let rateLimitHeaders = ["X-RateLimit-Remaining": "0", "X-RateLimit-Reset": resetUnix]
+
+        let upToDateOutcome = try await AppUpdateService.fetchLatestRelease(
+            currentVersion: "0.2.0",
+            etag: nil,
+            etagSource: nil,
+            cachedData: nil,
+            transport: { request in
+                if request.url == AppUpdateService.latestManifestEndpoint {
+                    return (Data(), Self.httpResponse(url: request.url!, statusCode: 404))
+                }
+                return (Data(), Self.httpResponse(url: request.url!, statusCode: 403, headers: rateLimitHeaders))
+            },
+            redirectProbe: { _, _ in "v0.2.0" }
+        )
+        #expect(upToDateOutcome == .upToDateViaRedirect(version: AppVersion("0.2.0")!))
+
+        do {
+            _ = try await AppUpdateService.fetchLatestRelease(
+                currentVersion: "0.2.0",
+                etag: nil,
+                etagSource: nil,
+                cachedData: nil,
+                transport: { request in
+                    if request.url == AppUpdateService.latestManifestEndpoint {
+                        return (Data(), Self.httpResponse(url: request.url!, statusCode: 404))
+                    }
+                    return (Data(), Self.httpResponse(url: request.url!, statusCode: 403, headers: rateLimitHeaders))
+                },
+                redirectProbe: { _, _ in "v0.3.0" }
+            )
+            Issue.record("Expected rateLimited error when redirect indicates a newer version")
+        } catch let AppUpdateError.rateLimited(resetAt, latestVersionTag) {
+            #expect(latestVersionTag == "v0.3.0")
+            #expect(resetAt != nil)
+            let message = AppUpdateError.rateLimited(resetAt: resetAt, latestVersionTag: latestVersionTag).localizedDescription
+            #expect(message.contains("v0.3.0"))
+        }
+
+        let parsedTag = AppUpdateService.parseLatestTagFromRedirectURL(
+            URL(string: "https://github.com/zcnovice/GitX/releases/tag/v0.3.0")
+        )
+        #expect(parsedTag == "v0.3.0")
+        #expect(AppUpdateService.parseLatestTagFromRedirectURL(URL(string: "https://github.com/zcnovice/GitX/releases/latest")) == nil)
+    }
+
+    @Test func rejectsUntrustedDownloadURLInReleaseManifest() {
+        let evilData = Self.sampleReleaseJSON(
+            tag: "v0.2.1",
+            downloadURL: "https://evil.example/releases/download/v0.2.1/GitX-v0.2.1.dmg"
+        )
+        #expect(throws: AppUpdateError.self) {
+            _ = try AppUpdateService.parseRelease(data: evilData)
+        }
+
+        let draftData = Self.sampleReleaseJSON(tag: "v0.2.1", draft: true)
+        #expect(throws: AppUpdateError.self) {
+            _ = try AppUpdateService.parseRelease(data: draftData)
+        }
+    }
 }
 
 @MainActor
@@ -2094,5 +2292,169 @@ struct GitConflictResolutionIntegrationTests {
         try await GitService.continueOperation(at: repoPath, kind: .merge)
         #expect(GitService.operationInProgress(at: repoPath) == nil)
         #expect(try String(contentsOf: fileURL, encoding: .utf8) == "v2-modified\n")
+    }
+
+    @Test func commitFilesAndDiffForCleanMergeCommit() async throws {
+        let tempBase = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("GitXCleanMergeDiff-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempBase, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempBase) }
+
+        let repoPath = tempBase.path
+        _ = try await GitRunner.shared.run(args: ["init", "-b", "main"], in: repoPath)
+        _ = try await GitRunner.shared.run(args: ["config", "user.name", "Tester"], in: repoPath)
+        _ = try await GitRunner.shared.run(args: ["config", "user.email", "tester@example.com"], in: repoPath)
+
+        // Initial root commit
+        try "package util\n\nfunc Existing() int { return 1 }\n".write(
+            to: tempBase.appendingPathComponent("biz.go"),
+            atomically: true,
+            encoding: .utf8
+        )
+        try "package util\n\nfunc Legacy() bool { return false }\n".write(
+            to: tempBase.appendingPathComponent("deprecated.go"),
+            atomically: true,
+            encoding: .utf8
+        )
+        try "package util\n\nfunc Helper() string { return \"ok\" }\n".write(
+            to: tempBase.appendingPathComponent("old_helper.go"),
+            atomically: true,
+            encoding: .utf8
+        )
+        try "# Demo\n".write(
+            to: tempBase.appendingPathComponent("README.md"),
+            atomically: true,
+            encoding: .utf8
+        )
+        _ = try await GitRunner.shared.run(args: ["add", "."], in: repoPath)
+        _ = try await GitRunner.shared.run(args: ["commit", "-m", "init"], in: repoPath)
+        let rootHash = try await GitRunner.shared.run(args: ["rev-parse", "HEAD"], in: repoPath)
+            .stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        // Verify root commit
+        let rootFiles = try await GitService.commitFiles(at: repoPath, hash: rootHash)
+        let rootReadme = try #require(rootFiles.first(where: { $0.path == "README.md" }))
+        #expect(rootReadme.status == "A")
+        let rootDiff = try await GitService.commitFileDiff(at: repoPath, hash: rootHash, filePath: "README.md")
+        #expect(rootDiff.count == 1)
+        #expect(rootDiff[0].additionsCount > 0)
+
+        // Feature branch with M, A, D, R
+        _ = try await GitRunner.shared.run(args: ["checkout", "-b", "feature/show_push"], in: repoPath)
+        try "package util\n\nfunc Existing() int { return 1 }\nfunc ShowHotPush() bool { return true }\n".write(
+            to: tempBase.appendingPathComponent("biz.go"),
+            atomically: true,
+            encoding: .utf8
+        )
+        try "package util\n\nfunc TestShowHotPush() {}\n".write(
+            to: tempBase.appendingPathComponent("biz_test.go"),
+            atomically: true,
+            encoding: .utf8
+        )
+        _ = try await GitRunner.shared.run(args: ["rm", "deprecated.go"], in: repoPath)
+        _ = try await GitRunner.shared.run(args: ["mv", "old_helper.go", "helper.go"], in: repoPath)
+        _ = try await GitRunner.shared.run(args: ["add", "."], in: repoPath)
+        _ = try await GitRunner.shared.run(args: ["commit", "-m", "feat: show push"], in: repoPath)
+
+        // Diverging commit on main
+        _ = try await GitRunner.shared.run(args: ["checkout", "main"], in: repoPath)
+        try "# Demo\n\nUpdated on main\n".write(
+            to: tempBase.appendingPathComponent("README.md"),
+            atomically: true,
+            encoding: .utf8
+        )
+        _ = try await GitRunner.shared.run(args: ["commit", "-am", "docs: update readme"], in: repoPath)
+
+        // Clean 2-parent merge commit
+        _ = try await GitRunner.shared.run(
+            args: ["merge", "--no-ff", "feature/show_push", "-m", "Merge branch 'feature/show_push' into 'main'"],
+            in: repoPath
+        )
+        let mergeHash = try await GitRunner.shared.run(args: ["rev-parse", "HEAD"], in: repoPath)
+            .stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        let mergeFiles = try await GitService.commitFiles(at: repoPath, hash: mergeHash)
+        let biz = try #require(mergeFiles.first(where: { $0.path == "biz.go" }))
+        #expect(biz.status == "M")
+        #expect(biz.additions > 0)
+
+        let bizTest = try #require(mergeFiles.first(where: { $0.path == "biz_test.go" }))
+        #expect(bizTest.status == "A")
+        #expect(bizTest.additions > 0)
+
+        let deprecated = try #require(mergeFiles.first(where: { $0.path == "deprecated.go" }))
+        #expect(deprecated.status == "D")
+        #expect(deprecated.deletions > 0)
+
+        let helper = try #require(mergeFiles.first(where: { $0.path == "helper.go" }))
+        #expect(helper.status == "R")
+        #expect(helper.oldPath == "old_helper.go")
+
+        let bizDiff = try await GitService.commitFileDiff(at: repoPath, hash: mergeHash, filePath: "biz.go")
+        #expect(bizDiff.count == 1)
+        let bizAddedLines = bizDiff[0].hunks.flatMap(\.lines).filter { $0.kind == .addition }.map(\.content)
+        #expect(bizAddedLines.contains(where: { $0.contains("ShowHotPush") }))
+
+        let bizTestDiff = try await GitService.commitFileDiff(at: repoPath, hash: mergeHash, filePath: "biz_test.go")
+        #expect(bizTestDiff.count == 1)
+        #expect(bizTestDiff[0].additionsCount > 0)
+
+        let deprecatedDiff = try await GitService.commitFileDiff(at: repoPath, hash: mergeHash, filePath: "deprecated.go")
+        #expect(deprecatedDiff.count == 1)
+        #expect(deprecatedDiff[0].deletionsCount > 0)
+
+        let helperDiff = try await GitService.commitFileDiff(
+            at: repoPath,
+            hash: mergeHash,
+            filePath: "helper.go",
+            oldPath: "old_helper.go"
+        )
+        #expect(helperDiff.count == 1)
+        #expect(helperDiff[0].oldPath == "old_helper.go")
+        #expect(helperDiff[0].newPath == "helper.go")
+    }
+
+    @Test func commitFilesAndDiffForConflictResolvedMergeCommit() async throws {
+        let tempBase = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("GitXConflictMergeDiff-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempBase, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempBase) }
+
+        let repoPath = tempBase.path
+        _ = try await GitRunner.shared.run(args: ["init", "-b", "main"], in: repoPath)
+        _ = try await GitRunner.shared.run(args: ["config", "user.name", "Tester"], in: repoPath)
+        _ = try await GitRunner.shared.run(args: ["config", "user.email", "tester@example.com"], in: repoPath)
+
+        let bizURL = tempBase.appendingPathComponent("biz.go")
+        try "package util\n\nfunc Limit() int { return 3 }\n".write(to: bizURL, atomically: true, encoding: .utf8)
+        _ = try await GitRunner.shared.run(args: ["add", "biz.go"], in: repoPath)
+        _ = try await GitRunner.shared.run(args: ["commit", "-m", "init"], in: repoPath)
+
+        _ = try await GitRunner.shared.run(args: ["checkout", "-b", "feature/hotfix"], in: repoPath)
+        try "package util\n\nfunc Limit() int { return 5 }\n".write(to: bizURL, atomically: true, encoding: .utf8)
+        _ = try await GitRunner.shared.run(args: ["commit", "-am", "fix: limit 5"], in: repoPath)
+
+        _ = try await GitRunner.shared.run(args: ["checkout", "main"], in: repoPath)
+        try "package util\n\n// main edit\nfunc Limit() int { return 4 }\n".write(to: bizURL, atomically: true, encoding: .utf8)
+        _ = try await GitRunner.shared.run(args: ["commit", "-am", "fix: limit 4"], in: repoPath)
+
+        let mergeRes = try await GitRunner.shared.run(args: ["merge", "--no-ff", "feature/hotfix"], in: repoPath, allowFailure: true)
+        #expect(!mergeRes.succeeded)
+
+        try "package util\n\n// merged limit\nfunc Limit() int { return 5 }\n".write(to: bizURL, atomically: true, encoding: .utf8)
+        _ = try await GitRunner.shared.run(args: ["add", "biz.go"], in: repoPath)
+        _ = try await GitRunner.shared.run(args: ["commit", "-m", "Merge conflict resolved"], in: repoPath)
+        let mergeHash = try await GitRunner.shared.run(args: ["rev-parse", "HEAD"], in: repoPath)
+            .stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        let mergeFiles = try await GitService.commitFiles(at: repoPath, hash: mergeHash)
+        let biz = try #require(mergeFiles.first(where: { $0.path == "biz.go" }))
+        #expect(biz.status == "M")
+
+        let bizDiff = try await GitService.commitFileDiff(at: repoPath, hash: mergeHash, filePath: "biz.go")
+        #expect(bizDiff.count == 1)
+        #expect(bizDiff[0].additionsCount > 0)
+        let addedLines = bizDiff[0].hunks.flatMap(\.lines).filter { $0.kind == .addition }.map(\.content)
+        #expect(addedLines.contains(where: { $0.contains("merged limit") || $0.contains("return 5") }))
     }
 }

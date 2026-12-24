@@ -178,11 +178,22 @@ enum InstallTargetDecision: Equatable, Sendable {
     case manualOpenDMG(reason: String)
 }
 
+enum UpdateCheckSource: String, Equatable, Sendable {
+    case manifest
+    case api
+}
+
+enum UpdateCheckOutcome: Equatable, Sendable {
+    case release(AppReleaseInfo, etag: String?, source: UpdateCheckSource, rawData: Data)
+    case upToDateViaRedirect(version: AppVersion)
+}
+
 enum AppUpdateError: LocalizedError, Sendable {
     case noPublishedRelease
-    case rateLimited
+    case rateLimited(resetAt: Date?, latestVersionTag: String?)
     case httpError(statusCode: Int, message: String)
     case invalidVersion(String)
+    case untrustedDownloadURL(String)
     case noCompatibleAsset
     case checksumMismatch(expected: String, actual: String)
     case stagingFailed(String)
@@ -193,12 +204,36 @@ enum AppUpdateError: LocalizedError, Sendable {
         switch self {
         case .noPublishedRelease:
             return L10n.t("暂未在 GitHub Releases 找到已发布的版本。", "No published release found on GitHub Releases.")
-        case .rateLimited:
-            return L10n.t("GitHub API 请求频率已达上限，请稍后再试或直接前往浏览器下载。", "GitHub API rate limit reached. Please try again later or download in your browser.")
+        case let .rateLimited(resetAt, latestVersionTag):
+            let resetText = resetAt.map { AppUpdateService.formatRateLimitReset($0) }
+            switch (latestVersionTag, resetText) {
+            case let (tag?, reset?):
+                return L10n.t(
+                    "发现新版本 \(tag)，但 GitHub API 请求频率已达上限（预计 \(reset) 恢复），请稍后再试或直接前往浏览器下载。",
+                    "Found new version \(tag), but GitHub API rate limit reached (resets around \(reset)). Please try again later or download in your browser."
+                )
+            case let (tag?, nil):
+                return L10n.t(
+                    "发现新版本 \(tag)，但 GitHub API 请求频率已达上限，请稍后再试或直接前往浏览器下载。",
+                    "Found new version \(tag), but GitHub API rate limit reached. Please try again later or download in your browser."
+                )
+            case let (nil, reset?):
+                return L10n.t(
+                    "GitHub API 请求频率已达上限（预计 \(reset) 恢复），请稍后再试或直接前往浏览器下载。",
+                    "GitHub API rate limit reached (resets around \(reset)). Please try again later or download in your browser."
+                )
+            case (nil, nil):
+                return L10n.t(
+                    "GitHub API 请求频率已达上限，请稍后再试或直接前往浏览器下载。",
+                    "GitHub API rate limit reached. Please try again later or download in your browser."
+                )
+            }
         case let .httpError(code, msg):
             return L10n.t("检查更新失败 (HTTP \(code))：\(msg)", "Update check failed (HTTP \(code)): \(msg)")
         case let .invalidVersion(tag):
             return L10n.t("无法解析发布版本号：\(tag)", "Unable to parse release version: \(tag)")
+        case let .untrustedDownloadURL(urlString):
+            return L10n.t("更新清单包含不受信任的下载地址：\(urlString)", "Update manifest contains an untrusted download URL: \(urlString)")
         case .noCompatibleAsset:
             return L10n.t("最新版本中未找到可用的 macOS 安装包（.dmg / .zip）。", "No compatible macOS installer (.dmg / .zip) was found in the latest release.")
         case let .checksumMismatch(expected, actual):
@@ -219,11 +254,71 @@ enum AppUpdateError: LocalizedError, Sendable {
 // MARK: - AppUpdateService
 
 enum AppUpdateService {
+    typealias HTTPDataTransport = @Sendable (URLRequest) async throws -> (Data, HTTPURLResponse)
+    typealias RedirectTagProbe = @Sendable (URL, String) async -> String?
+
     static let repoOwner = "zcnovice"
     static let repoName = "GitX"
     static let expectedBundleIdentifier = "zcnovice.GitX"
+    static let latestManifestEndpoint = URL(string: "https://github.com/\(repoOwner)/\(repoName)/releases/latest/download/latest.json")!
     static let latestReleaseEndpoint = URL(string: "https://api.github.com/repos/\(repoOwner)/\(repoName)/releases/latest")!
+    static let latestReleaseRedirectURL = URL(string: "https://github.com/\(repoOwner)/\(repoName)/releases/latest")!
     static let releasesPageURL = URL(string: "https://github.com/\(repoOwner)/\(repoName)/releases")!
+
+    static let defaultHTTPTransport: HTTPDataTransport = { request in
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse else {
+            throw AppUpdateError.httpError(statusCode: 0, message: L10n.t("无效响应", "Invalid response"))
+        }
+        return (data, http)
+    }
+
+    static let defaultRedirectTagProbe: RedirectTagProbe = { url, userAgent in
+        await probeLatestTagViaRedirect(url: url, userAgent: userAgent)
+    }
+
+    static func isTrustedDownloadURL(_ url: URL, tagName: String) -> Bool {
+        let prefix = "https://github.com/\(repoOwner)/\(repoName)/releases/download/\(tagName)/"
+        return url.absoluteString.hasPrefix(prefix)
+    }
+
+    static func parseRateLimitReset(_ headerValue: String?) -> Date? {
+        guard let raw = headerValue?.trimmingCharacters(in: .whitespacesAndNewlines),
+              let seconds = TimeInterval(raw),
+              seconds > 0 else {
+            return nil
+        }
+        return Date(timeIntervalSince1970: seconds)
+    }
+
+    static func formatRateLimitReset(_ date: Date, calendar: Calendar = .current, now: Date = Date()) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = calendar
+        formatter.timeZone = calendar.timeZone
+        if calendar.isDate(date, inSameDayAs: now) {
+            formatter.dateFormat = "HH:mm"
+        } else {
+            formatter.dateFormat = "yyyy-MM-dd HH:mm"
+        }
+        return formatter.string(from: date)
+    }
+
+    static func parseLatestTagFromRedirectURL(_ url: URL?) -> String? {
+        guard let url else { return nil }
+        let components = url.pathComponents
+        guard let tagIndex = components.firstIndex(of: "tag"),
+              tagIndex >= 1,
+              components[tagIndex - 1] == "releases",
+              tagIndex + 1 < components.count else {
+            return nil
+        }
+        let candidate = components[tagIndex + 1].trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !candidate.isEmpty, AppVersion(candidate) != nil else {
+            return nil
+        }
+        return candidate
+    }
 
     static func currentAppVersion(bundle: Bundle = .main) -> String {
         if let short = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
@@ -304,11 +399,17 @@ enum AppUpdateService {
 
     static func parseRelease(data: Data) throws -> AppReleaseInfo {
         let dto = try JSONDecoder().decode(GitHubReleaseDTO.self, from: data)
+        if dto.draft == true || dto.prerelease == true {
+            throw AppUpdateError.noPublishedRelease
+        }
         guard let version = AppVersion(dto.tagName) else {
             throw AppUpdateError.invalidVersion(dto.tagName)
         }
         guard let asset = selectBestAsset(from: dto.assets) else {
             throw AppUpdateError.noCompatibleAsset
+        }
+        guard isTrustedDownloadURL(asset.browserDownloadURL, tagName: dto.tagName) else {
+            throw AppUpdateError.untrustedDownloadURL(asset.browserDownloadURL.absoluteString)
         }
 
         let title = (dto.name?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 } ?? dto.tagName
@@ -410,27 +511,58 @@ enum AppUpdateService {
     static func fetchLatestRelease(
         currentVersion: String,
         etag: String?,
-        cachedData: Data?
-    ) async throws -> (release: AppReleaseInfo, etag: String?, rawData: Data) {
-        var request = URLRequest(url: latestReleaseEndpoint)
-        request.httpMethod = "GET"
-        request.timeoutInterval = 20
-        request.cachePolicy = .reloadIgnoringLocalCacheData
-        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        request.setValue("2022-11-28", forHTTPHeaderField: "X-GitHub-Api-Version")
-        request.setValue("GitX/\(currentVersion)", forHTTPHeaderField: "User-Agent")
-        if let etag, !etag.isEmpty, cachedData != nil {
-            request.setValue(etag, forHTTPHeaderField: "If-None-Match")
+        etagSource: UpdateCheckSource? = nil,
+        cachedData: Data?,
+        transport: HTTPDataTransport = defaultHTTPTransport,
+        redirectProbe: RedirectTagProbe = defaultRedirectTagProbe
+    ) async throws -> UpdateCheckOutcome {
+        let userAgent = "GitX/\(currentVersion)"
+
+        // 1. Primary: static latest.json release asset (bypasses api.github.com IP rate limits)
+        var manifestRequest = URLRequest(url: latestManifestEndpoint)
+        manifestRequest.httpMethod = "GET"
+        manifestRequest.timeoutInterval = 20
+        manifestRequest.cachePolicy = .reloadIgnoringLocalCacheData
+        manifestRequest.setValue("application/json", forHTTPHeaderField: "Accept")
+        manifestRequest.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        if etagSource == .manifest, let etag, !etag.isEmpty, cachedData != nil {
+            manifestRequest.setValue(etag, forHTTPHeaderField: "If-None-Match")
         }
 
-        let (data, response) = try await URLSession.shared.data(for: request)
-        guard let http = response as? HTTPURLResponse else {
-            throw AppUpdateError.httpError(statusCode: 0, message: L10n.t("无效响应", "Invalid response"))
+        do {
+            let (data, http) = try await transport(manifestRequest)
+            if http.statusCode == 304, let cachedData {
+                let release = try parseRelease(data: cachedData)
+                return .release(release, etag: etag, source: .manifest, rawData: cachedData)
+            }
+            if (200...299).contains(http.statusCode) {
+                let release = try parseRelease(data: data)
+                let newETag = http.value(forHTTPHeaderField: "ETag")
+                return .release(release, etag: newETag, source: .manifest, rawData: data)
+            }
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            // Fall through to GitHub REST API for older releases without latest.json or transient manifest failures.
         }
+
+        // 2. Fallback: GitHub REST API (with ETag cache and rate-limit fallback)
+        var apiRequest = URLRequest(url: latestReleaseEndpoint)
+        apiRequest.httpMethod = "GET"
+        apiRequest.timeoutInterval = 20
+        apiRequest.cachePolicy = .reloadIgnoringLocalCacheData
+        apiRequest.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        apiRequest.setValue("2022-11-28", forHTTPHeaderField: "X-GitHub-Api-Version")
+        apiRequest.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        if (etagSource == .api || etagSource == nil), let etag, !etag.isEmpty, cachedData != nil {
+            apiRequest.setValue(etag, forHTTPHeaderField: "If-None-Match")
+        }
+
+        let (data, http) = try await transport(apiRequest)
 
         if http.statusCode == 304, let cachedData {
             let release = try parseRelease(data: cachedData)
-            return (release, etag, cachedData)
+            return .release(release, etag: etag, source: .api, rawData: cachedData)
         }
 
         if http.statusCode == 404 {
@@ -440,7 +572,15 @@ enum AppUpdateService {
         if http.statusCode == 403 || http.statusCode == 429 {
             let remaining = http.value(forHTTPHeaderField: "X-RateLimit-Remaining")
             if http.statusCode == 429 || remaining == "0" {
-                throw AppUpdateError.rateLimited
+                let resetAt = parseRateLimitReset(http.value(forHTTPHeaderField: "X-RateLimit-Reset"))
+                let detectedTag = await redirectProbe(latestReleaseRedirectURL, userAgent)
+                if let detectedTag,
+                   let latestVer = AppVersion(detectedTag),
+                   let currentVer = AppVersion(currentVersion),
+                   latestVer <= currentVer {
+                    return .upToDateViaRedirect(version: latestVer)
+                }
+                throw AppUpdateError.rateLimited(resetAt: resetAt, latestVersionTag: detectedTag)
             }
         }
 
@@ -451,7 +591,34 @@ enum AppUpdateService {
 
         let newETag = http.value(forHTTPHeaderField: "ETag")
         let release = try parseRelease(data: data)
-        return (release, newETag, data)
+        return .release(release, etag: newETag, source: .api, rawData: data)
+    }
+
+    private static func probeLatestTagViaRedirect(url: URL, userAgent: String) async -> String? {
+        let delegate = NoRedirectSessionDelegate()
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 10
+        config.timeoutIntervalForResource = 10
+        let session = URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
+        defer { session.finishTasksAndInvalidate() }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "HEAD"
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+
+        guard let (_, response) = try? await session.data(for: request),
+              let http = response as? HTTPURLResponse else {
+            return nil
+        }
+
+        if let location = http.value(forHTTPHeaderField: "Location"),
+           let target = URL(string: location, relativeTo: url)?.absoluteURL,
+           let tag = parseLatestTagFromRedirectURL(target) {
+            return tag
+        }
+
+        return parseLatestTagFromRedirectURL(http.url)
     }
 
     static func downloadAsset(
@@ -732,6 +899,18 @@ enum AppUpdateService {
     }
 }
 
+private final class NoRedirectSessionDelegate: NSObject, URLSessionTaskDelegate, Sendable {
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        completionHandler(nil)
+    }
+}
+
 // MARK: - Streaming Download Delegate
 
 private final class UpdateDownloadSessionDelegate: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
@@ -906,6 +1085,7 @@ final class AppUpdater {
     var showUpdateSheet: Bool = false
 
     private let etagKey = "GitX.Updater.ETag"
+    private let etagSourceKey = "GitX.Updater.ETagSource"
     private let cachedReleaseKey = "GitX.Updater.CachedRelease"
     private var activeTask: Task<Void, Never>?
     private var activeStagingDir: URL?
@@ -944,29 +1124,45 @@ final class AppUpdater {
         let currentString = AppUpdateService.currentAppVersion()
         let currentVersion = AppVersion(currentString) ?? AppVersion("0.0.0")!
         let storedETag = UserDefaults.standard.string(forKey: etagKey)
+        let storedSource = UserDefaults.standard.string(forKey: etagSourceKey).flatMap(UpdateCheckSource.init(rawValue:))
         let storedData = UserDefaults.standard.data(forKey: cachedReleaseKey)
 
         do {
-            let result = try await AppUpdateService.fetchLatestRelease(
+            let outcome = try await AppUpdateService.fetchLatestRelease(
                 currentVersion: currentString,
                 etag: storedETag,
+                etagSource: storedSource,
                 cachedData: storedData
             )
             lastCheckedAt = Date()
-            if let newETag = result.etag {
-                UserDefaults.standard.set(newETag, forKey: etagKey)
-            }
-            UserDefaults.standard.set(result.rawData, forKey: cachedReleaseKey)
 
-            let release = result.release
-            if release.version > currentVersion {
-                availableUpdate = release
-                phase = .available(release)
-                let isSkipped = (skippedVersion == release.version.normalizedString)
-                if manual || !isSkipped {
-                    showUpdateSheet = true
+            switch outcome {
+            case let .release(release, newETag, source, rawData):
+                if let newETag {
+                    UserDefaults.standard.set(newETag, forKey: etagKey)
+                } else {
+                    UserDefaults.standard.removeObject(forKey: etagKey)
                 }
-            } else {
+                UserDefaults.standard.set(source.rawValue, forKey: etagSourceKey)
+                UserDefaults.standard.set(rawData, forKey: cachedReleaseKey)
+
+                if release.version > currentVersion {
+                    availableUpdate = release
+                    phase = .available(release)
+                    let isSkipped = (skippedVersion == release.version.normalizedString)
+                    if manual || !isSkipped {
+                        showUpdateSheet = true
+                    }
+                } else {
+                    availableUpdate = nil
+                    if manual {
+                        phase = .upToDate(currentVersion: currentVersion.normalizedString)
+                    } else {
+                        phase = .idle
+                    }
+                }
+
+            case .upToDateViaRedirect:
                 availableUpdate = nil
                 if manual {
                     phase = .upToDate(currentVersion: currentVersion.normalizedString)
