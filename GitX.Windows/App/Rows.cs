@@ -43,9 +43,9 @@ public sealed partial class MainWindow
 
     public sealed record LineItem(DiffLine Value)
     {
-        private static readonly Brush Added = new SolidColorBrush(Color.FromArgb(44, 16, 185, 129));
-        private static readonly Brush Removed = new SolidColorBrush(Color.FromArgb(44, 239, 68, 68));
-        private static readonly Brush Header = new SolidColorBrush(Color.FromArgb(30, 59, 130, 246));
+        private static readonly Brush Added = GitXPalette.GetBrush(Color.FromArgb(44, 16, 185, 129));
+        private static readonly Brush Removed = GitXPalette.GetBrush(Color.FromArgb(44, 239, 68, 68));
+        private static readonly Brush Header = GitXPalette.GetBrush(Color.FromArgb(30, 59, 130, 246));
         public Brush? Fill => Value.Kind switch
         {
             "addition" => Added, "deletion" => Removed, "hunk" or "file" => Header, _ => null
@@ -69,16 +69,16 @@ public sealed partial class MainWindow
         double midY = 18;
         double fullH = 36;
         canvas.Width = item.GraphWidth;
-        canvas.Clip = new RectangleGeometry { Rect = new Windows.Foundation.Rect(0, 0, item.GraphWidth, fullH) };
+        if (canvas.Clip is not RectangleGeometry rg || rg.Rect.Width != item.GraphWidth || rg.Rect.Height != fullH)
+            canvas.Clip = new RectangleGeometry { Rect = new Windows.Foundation.Rect(0, 0, item.GraphWidth, fullH) };
         double X(int lane) => 12 + lane * item.LaneSpacing;
-        SolidColorBrush Ink(int index) => new(GitXPalette.GraphColors[Math.Abs(index) % GitXPalette.GraphColors.Length]);
         var cardBg = GitXPalette.CardBrush(item.Dark);
 
         void Draw(Edge edge, double y1, double y2)
         {
             var x1 = X(edge.From);
             var x2 = X(edge.To);
-            var brush = Ink(edge.Color);
+            var brush = GitXPalette.GraphBrush(edge.Color);
             if (edge.From == edge.To)
             {
                 canvas.Children.Add(new Line
@@ -131,7 +131,7 @@ public sealed partial class MainWindow
             {
                 Width = 11, Height = 11,
                 Fill = cardBg,
-                Stroke = Ink(row.Color),
+                Stroke = GitXPalette.GraphBrush(row.Color),
                 StrokeThickness = 2.5
             };
             Canvas.SetLeft(ring, cx - 5.5);
@@ -143,7 +143,7 @@ public sealed partial class MainWindow
             var dot = new Ellipse
             {
                 Width = 10, Height = 10,
-                Fill = Ink(row.Color),
+                Fill = GitXPalette.GraphBrush(row.Color),
                 Stroke = cardBg,
                 StrokeThickness = 2
             };
