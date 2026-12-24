@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import GitX
 
@@ -30,5 +31,41 @@ struct DashboardHoverTests {
         tracker.setPointer(inside: false, card: last)
         tracker.setScrolling(false)
         #expect(!last.isHovered)
+    }
+}
+
+struct HeatmapHoverTests {
+    @MainActor @Test func waitsForBothScrollViewsToStop() {
+        let tracker = ScrollActivityTracker()
+        tracker.setScrolling(true)
+        tracker.setScrolling(true, source: .heatmap)
+        tracker.setScrolling(false)
+        #expect(tracker.isScrolling)
+        tracker.setScrolling(false, source: .heatmap)
+        #expect(!tracker.isScrolling)
+    }
+
+    @Test func hitTestFollowsBothAxesAndRejectsGaps() {
+        func hit(_ x: CGFloat, _ y: CGFloat) -> HeatmapCell? {
+            HeatmapCell(at: CGPoint(x: x, y: y), cellSize: 11, spacing: 3, weekCount: 2)
+        }
+        #expect(hit(5, 5)?.weekday == 0)
+        #expect(hit(5, 19)?.weekday == 1)
+        #expect(hit(19, 19)?.week == 1)
+        #expect(hit(11, 3) == nil)
+        #expect(hit(3, 13) == nil)
+        #expect(hit(28, 0) == nil)
+        #expect(hit(-1, 1) == nil)
+        #expect(hit(0, 98) == nil)
+    }
+
+    @Test func resolvesTheCurrentSnapshotIncludingEmptySlots() throws {
+        let cell = try #require(HeatmapCell(at: CGPoint(x: 5, y: 19), cellSize: 13.5, spacing: 3.5, weekCount: 1))
+        let day = DailyContribution(id: "today", date: Date(), count: 3, repoBreakdown: [:])
+        let week = HeatmapWeek(id: 0, startDate: day.date, days: [nil, day], monthLabel: nil)
+        #expect(cell.day(in: [week]) == day)
+        #expect(cell.day(in: []) == nil)
+        let empty = HeatmapCell(at: .zero, cellSize: 13.5, spacing: 3.5, weekCount: 1)
+        #expect(empty?.day(in: [week]) == nil)
     }
 }

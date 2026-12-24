@@ -288,6 +288,7 @@ struct GlobalDashboardView: View {
         .onScrollPhaseChange { _, newPhase in
             scrollTracker.setScrolling(newPhase != .idle)
         }
+        .onDisappear { scrollTracker.setScrolling(false) }
     }
 
     private var emptyOnboardingCard: some View {

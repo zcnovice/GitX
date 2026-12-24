@@ -9,11 +9,21 @@ final class DashboardCardHover {
 /// Track pointer entry/exit even during momentum scrolling. Only the visible
 /// hover state changes at the scroll boundaries, never for every passing row.
 @MainActor
+@Observable
 final class ScrollActivityTracker {
-    private(set) var isScrolling = false
-    private weak var cardUnderPointer: DashboardCardHover?
+    enum Source { case dashboard, heatmap }
 
-    func setScrolling(_ scrolling: Bool) {
+    @ObservationIgnored private var activeSources: Set<Source> = []
+    private(set) var isScrolling = false
+    @ObservationIgnored private weak var cardUnderPointer: DashboardCardHover?
+
+    func setScrolling(_ active: Bool, source: Source = .dashboard) {
+        if active {
+            activeSources.insert(source)
+        } else {
+            activeSources.remove(source)
+        }
+        let scrolling = !activeSources.isEmpty
         guard isScrolling != scrolling else { return }
         isScrolling = scrolling
         cardUnderPointer?.isHovered = !scrolling

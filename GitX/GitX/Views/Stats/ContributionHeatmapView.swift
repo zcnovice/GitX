@@ -1,14 +1,16 @@
+import AppKit
 import SwiftUI
 
 struct ContributionHeatmapView: View {
     let weeks: [HeatmapWeek]
     var compact: Bool = false
-    var scrollTracker: ScrollActivityTracker? = nil
+    let scrollTracker: ScrollActivityTracker
     var onSelectDay: ((DailyContribution) -> Void)? = nil
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.appLanguage) private var lang
-    @State private var hoveredDay: DailyContribution?
+    @State private var pointer = HeatmapPointer()
+    @State private var hoveredCell: HeatmapCell?
     @State private var selectedDayId: String?
 
     private var cellSize: CGFloat { compact ? 11 : 13.5 }
@@ -28,6 +30,7 @@ struct ContributionHeatmapView: View {
     }
 
     var body: some View {
+        let hoveredDay = hoveredCell?.day(in: weeks)
         VStack(alignment: .leading, spacing: 8) {
             ScrollView(.horizontal, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 4) {
@@ -81,22 +84,20 @@ struct ContributionHeatmapView: View {
                         }
                         .frame(width: gridWidth, height: gridHeight)
                         .contentShape(Rectangle())
+                        .background(HeatmapPointerReader(pointer: pointer).allowsHitTesting(false))
                         .onContinuousHover { phase in
+                            guard !scrollTracker.isScrolling else { return }
                             switch phase {
-                            case let .active(location):
-                                guard scrollTracker?.isScrolling != true else { return }
-                                let hit = day(at: location)
-                                if hoveredDay?.id != hit?.id {
-                                    hoveredDay = hit
-                                }
-                            case .ended:
-                                if hoveredDay != nil {
-                                    hoveredDay = nil
-                                }
+                            case let .active(location): updateHover(at: location)
+                            case .ended: updateHover(at: nil)
                             }
                         }
+                        .onChange(of: scrollTracker.isScrolling) { _, scrolling in
+                            // A stationary pointer may not get another hover event after momentum ends.
+                            updateHover(at: scrolling ? nil : pointer.location)
+                        }
                         .onTapGesture(coordinateSpace: .local) { location in
-                            if let hit = day(at: location) {
+                            if let hit = cell(at: location)?.day(in: weeks) {
                                 selectedDayId = hit.id
                                 onSelectDay?(hit)
                             }
@@ -105,6 +106,10 @@ struct ContributionHeatmapView: View {
                 }
                 .padding(.vertical, 2)
             }
+            .onScrollPhaseChange { _, phase in
+                scrollTracker.setScrolling(phase != .idle, source: .heatmap)
+            }
+            .onDisappear { scrollTracker.setScrolling(false, source: .heatmap) }
 
             // Footer: Live hover detail + intensity legend (fixed height prevents card jumping on hover)
             HStack(spacing: 12) {
@@ -162,16 +167,66 @@ struct ContributionHeatmapView: View {
         }
     }
 
-    private func day(at location: CGPoint) -> DailyContribution? {
-        guard location.x >= 0, location.y >= 0 else { return nil }
-        let weekIdx = Int(location.x / step)
-        let dayIdx = Int(location.y / step)
-        guard weekIdx >= 0, weekIdx < weeks.count, dayIdx >= 0, dayIdx < 7 else { return nil }
-        let localX = location.x - CGFloat(weekIdx) * step
-        let localY = location.y - CGFloat(dayIdx) * step
-        guard localX <= cellSize, localY <= cellSize else { return nil }
-        return weeks[weekIdx].days[safe: dayIdx] ?? nil
+    private func cell(at location: CGPoint) -> HeatmapCell? {
+        HeatmapCell(at: location, cellSize: cellSize, spacing: spacing, weekCount: weeks.count)
     }
+
+    private func updateHover(at location: CGPoint?) {
+        let cell = location.flatMap(cell(at:))
+        if hoveredCell != cell { hoveredCell = cell }
+    }
+}
+
+struct HeatmapCell: Equatable {
+    let week: Int
+    let weekday: Int
+
+    init?(at point: CGPoint, cellSize: CGFloat, spacing: CGFloat, weekCount: Int) {
+        let step = cellSize + spacing
+        guard point.x >= 0, point.y >= 0,
+              point.x < CGFloat(weekCount) * step, point.y < 7 * step else { return nil }
+        week = Int(point.x / step)
+        weekday = Int(point.y / step)
+        guard point.x - CGFloat(week) * step < cellSize,
+              point.y - CGFloat(weekday) * step < cellSize else { return nil }
+    }
+
+    func day(in weeks: [HeatmapWeek]) -> DailyContribution? {
+        guard let days = weeks[safe: week]?.days else { return nil }
+        return days[safe: weekday] ?? nil
+    }
+}
+
+/// One passive view for the entire grid. Convert once at rest, including any
+/// horizontal movement inside the nested scroll view and vertical page offset.
+@MainActor
+private final class HeatmapPointer {
+    weak var view: NSView?
+
+    var location: CGPoint? {
+        guard let view, let window = view.window, window.isVisible,
+              NSWindow.windowNumber(at: NSEvent.mouseLocation, belowWindowWithWindowNumber: 0) == window.windowNumber
+        else { return nil }
+        let point = view.convert(window.mouseLocationOutsideOfEventStream, from: nil)
+        return view.visibleRect.contains(point) ? point : nil
+    }
+}
+
+private struct HeatmapPointerReader: NSViewRepresentable {
+    let pointer: HeatmapPointer
+
+    final class FlippedView: NSView {
+        override var isFlipped: Bool { true }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+
+    func makeNSView(context: Context) -> FlippedView {
+        let view = FlippedView()
+        pointer.view = view
+        return view
+    }
+
+    func updateNSView(_ nsView: FlippedView, context: Context) {}
 }
 
 private extension Array {

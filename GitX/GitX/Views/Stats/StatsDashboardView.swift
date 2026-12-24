@@ -322,6 +322,7 @@ struct StatsDashboardView: View {
         .onScrollPhaseChange { _, newPhase in
             scrollTracker.setScrolling(newPhase != .idle)
         }
+        .onDisappear { scrollTracker.setScrolling(false) }
         .task {
             if case .global = mode, store.globalStats == nil {
                 await store.loadGlobalStats()
