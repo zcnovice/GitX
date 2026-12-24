@@ -164,16 +164,23 @@ struct AmbientCanvasBackground: View {
                 endRadius: 560
             )
         }
+        .drawingGroup()
         .ignoresSafeArea()
     }
 }
 
 // MARK: - GlassCard Modifier & Container
 
+enum GlassCardShadow: Equatable {
+    case standard
+    case lightweight(radius: CGFloat = 8)
+}
+
 struct GlassCardModifier: ViewModifier {
     var cornerRadius: CGFloat = 18
     var padding: CGFloat = 16
     var clipContent: Bool? = nil
+    var shadowStyle: GlassCardShadow = .standard
     @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
@@ -191,20 +198,16 @@ struct GlassCardModifier: ViewModifier {
             }
         }
         .background {
-            shape
-                .fill(GitXTheme.cardSurface(scheme: scheme))
-                .shadow(
-                    color: Color.black.opacity(scheme == .dark ? 0.28 : 0.06),
-                    radius: 14,
-                    x: 0,
-                    y: 6
-                )
-                .shadow(
-                    color: Color.black.opacity(scheme == .dark ? 0.15 : 0.025),
-                    radius: 2,
-                    x: 0,
-                    y: 1
-                )
+            let surface = shape.fill(GitXTheme.cardSurface(scheme: scheme))
+            switch shadowStyle {
+            case .standard:
+                surface
+                    .shadow(color: .black.opacity(scheme == .dark ? 0.28 : 0.06), radius: 14, y: 6)
+                    .shadow(color: .black.opacity(scheme == .dark ? 0.15 : 0.025), radius: 2, y: 1)
+            case let .lightweight(radius):
+                surface
+                    .shadow(color: .black.opacity(scheme == .dark ? 0.24 : 0.055), radius: radius, y: 4)
+            }
         }
         .overlay {
             shape
@@ -218,9 +221,15 @@ extension View {
     func glassCard(
         cornerRadius: CGFloat = 18,
         padding: CGFloat = 16,
-        clipContent: Bool? = nil
+        clipContent: Bool? = nil,
+        shadowStyle: GlassCardShadow = .standard
     ) -> some View {
-        modifier(GlassCardModifier(cornerRadius: cornerRadius, padding: padding, clipContent: clipContent))
+        modifier(GlassCardModifier(
+            cornerRadius: cornerRadius,
+            padding: padding,
+            clipContent: clipContent,
+            shadowStyle: shadowStyle
+        ))
     }
 }
 
@@ -786,8 +795,47 @@ struct GlassSheetBadgeIcon: View {
 
 // MARK: - FloatingGlassDock
 
+enum DockSurface: Equatable {
+    case glass, lightweight, opaque
+
+    init(scrolling: Bool, reduceTransparency: Bool) {
+        self = reduceTransparency ? .opaque : (scrolling ? .lightweight : .glass)
+    }
+}
+
+/// Observe scroll transitions only in the background, keeping the buttons and
+/// matched geometry alive. Remove the blur entirely while content is moving.
+private struct DockBackground<S: Shape>: View {
+    let shape: S
+    let tracker: ScrollActivityTracker
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let surface = DockSurface(scrolling: tracker.isScrolling, reduceTransparency: reduceTransparency)
+        let tint = scheme == .dark ? Color(hex: 0x1A1F2D) : Color.white
+        ZStack {
+            switch surface {
+            case .glass:
+                GlassMenuTint()
+                    .background(.ultraThinMaterial)
+                    .clipShape(shape)
+                    .transition(.opacity)
+            case .lightweight:
+                shape.fill(tint.opacity(0.94))
+            case .opaque:
+                shape.fill(tint)
+            }
+        }
+        .animation(surface == .glass && !reduceMotion ? .easeOut(duration: 0.16) : nil, value: surface)
+        .allowsHitTesting(false)
+    }
+}
+
 struct FloatingGlassDock: View {
     @Binding var selection: NavigationDestination
+    let scrollTracker: ScrollActivityTracker
     var onAddRepo: () -> Void
     @Namespace private var dockNamespace
     @Environment(\.colorScheme) private var scheme
@@ -848,24 +896,28 @@ struct FloatingGlassDock: View {
                 }
             }
             .padding(5)
-            .glassFloatingSurface(in: Capsule(style: .continuous))
+            .background {
+                DockBackground(shape: Capsule(style: .continuous), tracker: scrollTracker)
+                    .shadow(color: Color.black.opacity(scheme == .dark ? 0.36 : 0.12), radius: 14, x: 0, y: 6)
+            }
             .overlay {
                 Capsule(style: .continuous)
-                    .strokeBorder(scheme == .dark ? Color.white.opacity(0.16) : Color.white.opacity(0.85), lineWidth: 1)
+                    .strokeBorder(scheme == .dark ? Color.white.opacity(0.15) : Color.black.opacity(0.08), lineWidth: 1)
             }
-            .shadow(color: Color.black.opacity(scheme == .dark ? 0.38 : 0.12), radius: 18, x: 0, y: 8)
 
             Button(action: onAddRepo) {
                 Image(systemName: "plus")
                     .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(scheme == .dark ? Color(hex: 0x34D399) : Color(hex: 0x1E8E62))
                     .frame(width: 40, height: 40)
-                    .glassFloatingSurface(in: Circle())
+                    .background {
+                        DockBackground(shape: Circle(), tracker: scrollTracker)
+                            .shadow(color: Color.black.opacity(scheme == .dark ? 0.32 : 0.12), radius: 12, x: 0, y: 5)
+                    }
                     .overlay {
                         Circle()
-                            .strokeBorder(scheme == .dark ? Color.white.opacity(0.16) : Color.white.opacity(0.85), lineWidth: 1)
+                            .strokeBorder(scheme == .dark ? Color.white.opacity(0.15) : Color.black.opacity(0.08), lineWidth: 1)
                     }
-                    .shadow(color: Color.black.opacity(scheme == .dark ? 0.35 : 0.12), radius: 14, x: 0, y: 6)
             }
             .buttonStyle(.plain)
             .help(lang.t("添加本地仓库", "Add Local Repository"))
@@ -943,11 +995,12 @@ struct GradientHeroBanner<HeaderAccessory: View, Content: View>: View {
                         )
                     )
             }
+            .drawingGroup()
             .shadow(
-                color: GitXTheme.accentColor(for: accentIndex).opacity(0.32),
-                radius: 18,
+                color: GitXTheme.accentColor(for: accentIndex).opacity(0.28),
+                radius: 12,
                 x: 0,
-                y: 8
+                y: 6
             )
         }
         .overlay {
@@ -1127,8 +1180,36 @@ enum DateDisplay {
 
     static func relativeString(from date: Date?, language: AppLanguage = L10n.current) -> String {
         guard let date else { return "—" }
-        let formatter = language.isEnglish ? relativeEn : relativeZh
-        return formatter.localizedString(for: date, relativeTo: Date())
+        let seconds = Int(Date().timeIntervalSince(date))
+        if seconds < 0 {
+            let formatter = language.isEnglish ? relativeEn : relativeZh
+            return formatter.localizedString(for: date, relativeTo: Date())
+        }
+        if seconds < 60 {
+            return language.isEnglish ? "just now" : "刚刚"
+        }
+        let minutes = seconds / 60
+        if minutes < 60 {
+            return language.isEnglish ? "\(minutes)m ago" : "\(minutes)分钟前"
+        }
+        let hours = minutes / 60
+        if hours < 24 {
+            return language.isEnglish ? "\(hours)h ago" : "\(hours)小时前"
+        }
+        let days = hours / 24
+        if days < 7 {
+            return language.isEnglish ? "\(days)d ago" : "\(days)天前"
+        }
+        let weeks = days / 7
+        if days < 30 {
+            return language.isEnglish ? "\(weeks)w ago" : "\(weeks)周前"
+        }
+        let months = days / 30
+        if days < 365 {
+            return language.isEnglish ? "\(months)mo ago" : "\(months)个月前"
+        }
+        let years = max(1, days / 365)
+        return language.isEnglish ? "\(years)y ago" : "\(years)年前"
     }
 
     static func fullDateString(from date: Date, language: AppLanguage = L10n.current) -> String {

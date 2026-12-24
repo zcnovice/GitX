@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct GlobalDashboardView: View {
+    let scrollTracker: ScrollActivityTracker
     @Environment(AppStore.self) private var store
     @Environment(WindowSession.self) private var session
     @Environment(\.colorScheme) private var scheme
@@ -12,8 +13,10 @@ struct GlobalDashboardView: View {
 
     var body: some View {
         @Bindable var bindableStore = store
+        let snapshot = store.dashboardSnapshot
+        let summaries = store.statusSummaries
 
-        ScrollView {
+        return ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 // Hero Banner
                 GradientHeroBanner(accentIndex: 2) {
@@ -48,9 +51,9 @@ struct GlobalDashboardView: View {
                                 Task { await store.fetchAllRepositories() }
                             }
 
-                            if store.missingCount > 0 {
+                            if snapshot.missingCount > 0 {
                                 heroActionButton(
-                                    title: lang.t("清理失效 (\(store.missingCount))", "Clean Missing (\(store.missingCount))"),
+                                    title: lang.t("清理失效 (\(snapshot.missingCount))", "Clean Missing (\(snapshot.missingCount))"),
                                     icon: "trash",
                                     highlighted: false
                                 ) {
@@ -81,18 +84,18 @@ struct GlobalDashboardView: View {
                     HStack(spacing: 12) {
                         HeroKPITile(
                             title: lang.t("全部仓库", "All Repositories"),
-                            value: "\(store.topLevelRepositories.count)",
-                            subtitle: store.missingCount > 0 ? lang.t("\(store.missingCount) 个失效", "\(store.missingCount) missing") : lang.t("全部正常", "All healthy")
+                            value: "\(snapshot.totalCount)",
+                            subtitle: snapshot.missingCount > 0 ? lang.t("\(snapshot.missingCount) 个失效", "\(snapshot.missingCount) missing") : lang.t("全部正常", "All healthy")
                         )
                         HeroKPITile(
                             title: lang.t("有未提交改动", "Uncommitted Changes"),
-                            value: "\(store.dirtyCount)",
-                            subtitle: store.dirtyCount > 0 ? lang.t("待整理提交", "Pending commit") : lang.t("工作区干净", "Clean working tree")
+                            value: "\(snapshot.dirtyCount)",
+                            subtitle: snapshot.dirtyCount > 0 ? lang.t("待整理提交", "Pending commit") : lang.t("工作区干净", "Clean working tree")
                         )
                         HeroKPITile(
                             title: lang.t("待推送提交", "Unpushed Commits"),
-                            value: "\(store.unpushedCount)",
-                            subtitle: store.unpushedCount > 0 ? lang.t("领先远端", "Ahead of remote") : lang.t("已同步", "Synced")
+                            value: "\(snapshot.unpushedCount)",
+                            subtitle: snapshot.unpushedCount > 0 ? lang.t("领先远端", "Ahead of remote") : lang.t("已同步", "Synced")
                         )
                         HeroKPITile(
                             title: lang.t("今日提交", "Commits Today"),
@@ -146,7 +149,7 @@ struct GlobalDashboardView: View {
                         }
                         .frame(maxWidth: .infinity, minHeight: 92)
                     } else if let stats = store.globalStats, !stats.weeks.isEmpty {
-                        ContributionHeatmapView(weeks: stats.weeks, compact: true)
+                        ContributionHeatmapView(weeks: stats.weeks, compact: true, scrollTracker: scrollTracker)
                     } else {
                         Text(lang.t("添加仓库后将自动生成跨仓库年度提交热力图", "Add repositories to generate a cross-repo yearly commit heatmap"))
                             .font(.system(size: 12))
@@ -154,14 +157,14 @@ struct GlobalDashboardView: View {
                             .frame(maxWidth: .infinity, minHeight: 72)
                     }
                 }
-                .glassCard(cornerRadius: 20, padding: 16)
+                .glassCard(cornerRadius: 20, padding: 16, shadowStyle: .lightweight())
 
                 // Filter bar + view toggle + search
                 HStack(spacing: 12) {
                     GlassPillSegmentedControl(
                         options: RepoFilter.allCases,
                         selection: $bindableStore.activeFilter,
-                        label: { "\($0.title(in: lang)) (\(store.count(for: $0)))" }
+                        label: { "\($0.title(in: lang)) (\(snapshot.count(for: $0)))" }
                     )
 
                     Spacer()
@@ -209,25 +212,35 @@ struct GlobalDashboardView: View {
                 }
 
                 // Repository Cards or Compact List
-                if store.topLevelRepositories.isEmpty {
+                if snapshot.totalCount == 0 {
                     emptyOnboardingCard
-                } else if store.filteredRepositories.isEmpty {
+                } else if snapshot.filtered.isEmpty {
                     Text(lang.t("当前筛选条件下没有匹配的仓库", "No repositories match the current filter"))
                         .font(.system(size: 13))
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, minHeight: 120)
-                        .glassCard()
+                        .glassCard(shadowStyle: .lightweight())
                 } else if store.settings.showCompactDashboard {
                     LazyVStack(spacing: 8) {
-                        ForEach(store.filteredRepositories) { repo in
-                            compactRepoRow(repo)
+                        ForEach(snapshot.filtered) { repo in
+                            DashboardCompactRepoRow(
+                                repo: repo,
+                                summary: summaries[repo.id],
+                                iconPath: store.iconPath(for: repo),
+                                scrollTracker: scrollTracker
+                            )
                         }
                     }
-                    .glassCard(cornerRadius: 20, padding: 10)
+                    .glassCard(cornerRadius: 20, padding: 10, shadowStyle: .lightweight())
                 } else {
                     LazyVGrid(columns: columns, spacing: 14) {
-                        ForEach(store.filteredRepositories) { repo in
-                            DashboardRepoCardView(repo: repo, summary: store.statusSummaries[repo.id])
+                        ForEach(snapshot.filtered) { repo in
+                            DashboardRepoCardView(
+                                repo: repo,
+                                summary: summaries[repo.id],
+                                iconPath: store.iconPath(for: repo),
+                                scrollTracker: scrollTracker
+                            )
                         }
                     }
                 }
@@ -236,6 +249,10 @@ struct GlobalDashboardView: View {
             .padding(.top, 18)
             .padding(.bottom, 92) // Safe space for floating dock
         }
+        .onScrollPhaseChange { _, newPhase in
+            scrollTracker.setScrolling(newPhase != .idle)
+        }
+        .onDisappear { scrollTracker.setScrolling(false) }
     }
 
     private var emptyOnboardingCard: some View {
@@ -281,7 +298,7 @@ struct GlobalDashboardView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 42)
-        .glassCard(cornerRadius: 22, padding: 24)
+        .glassCard(cornerRadius: 22, padding: 24, shadowStyle: .lightweight())
     }
 
     private func heroActionButton(
@@ -299,24 +316,23 @@ struct GlobalDashboardView: View {
             action: action
         )
     }
-
-    private func compactRepoRow(_ repo: SavedRepository) -> some View {
-        DashboardCompactRepoRow(repo: repo, summary: store.statusSummaries[repo.id])
-    }
 }
 
 private struct DashboardRepoCardView: View {
     let repo: SavedRepository
     let summary: RepositoryStatusSummary?
+    let iconPath: String?
+    let scrollTracker: ScrollActivityTracker
     @Environment(AppStore.self) private var store
     @Environment(WindowSession.self) private var session
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.appLanguage) private var lang
-    @State private var isHovered = false
+    @State private var hover = DashboardCardHover()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 11) {
             HStack(spacing: 11) {
-                RepoAvatarBadge(name: repo.name, accentIndex: repo.accentIndex, size: 42, cornerRadius: 11.5, imagePath: store.iconPath(for: repo))
+                RepoAvatarBadge(name: repo.name, accentIndex: repo.accentIndex, size: 42, cornerRadius: 11.5, showShadow: false, imagePath: iconPath)
 
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
@@ -385,10 +401,11 @@ private struct DashboardRepoCardView: View {
                 }
             }
         }
-        .glassCard(cornerRadius: 18, padding: 16)
-        .scaleEffect(isHovered ? 1.012 : 1.0)
-        .animation(.spring(response: 0.24, dampingFraction: 0.8), value: isHovered)
-        .onHover { isHovered = $0 }
+        .glassCard(cornerRadius: 18, padding: 16, shadowStyle: .lightweight(radius: 6))
+        .scaleEffect(hover.isHovered ? 1.01 : 1.0)
+        .animation(.easeOut(duration: 0.14), value: hover.isHovered)
+        .onHover { scrollTracker.setPointer(inside: $0, card: hover) }
+        .onDisappear { scrollTracker.setPointer(inside: false, card: hover) }
         .onTapGesture {
             session.selectedDestination = .repository(repo.id)
         }
@@ -412,7 +429,7 @@ private struct DashboardRepoCardView: View {
             }
         }
         .overlay(alignment: .topTrailing) {
-            if isHovered && summary?.isMissing != true {
+            if hover.isHovered && summary?.isMissing != true {
                 HStack(spacing: 4) {
                     quickIcon("arrow.down.circle", help: "Fetch") {
                         Task { await store.fetchSingleRepository(repo) }
@@ -427,7 +444,13 @@ private struct DashboardRepoCardView: View {
                     }
                 }
                 .padding(4)
-                .glassFloatingSurface(in: Capsule())
+                .background(
+                    scheme == .dark ? Color(hex: 0x1E2433).opacity(0.95) : Color.white.opacity(0.95),
+                    in: Capsule()
+                )
+                .overlay {
+                    Capsule().strokeBorder(GitXTheme.cardBorder(scheme: scheme), lineWidth: 1)
+                }
                 .padding(8)
                 .transition(.opacity)
             }
@@ -493,15 +516,17 @@ private struct HeroActionPillButton: View {
 private struct DashboardCompactRepoRow: View {
     let repo: SavedRepository
     let summary: RepositoryStatusSummary?
+    let iconPath: String?
+    let scrollTracker: ScrollActivityTracker
     @Environment(AppStore.self) private var store
     @Environment(WindowSession.self) private var session
     @Environment(\.colorScheme) private var scheme
     @Environment(\.appLanguage) private var lang
-    @State private var isHovered = false
+    @State private var hover = DashboardCardHover()
 
     var body: some View {
         HStack(spacing: 12) {
-            RepoAvatarBadge(name: repo.name, accentIndex: repo.accentIndex, size: 32, cornerRadius: 8.5, imagePath: store.iconPath(for: repo))
+            RepoAvatarBadge(name: repo.name, accentIndex: repo.accentIndex, size: 32, cornerRadius: 8.5, showShadow: false, imagePath: iconPath)
             Text(repo.name)
                 .font(.system(size: 13.5, weight: .semibold))
                 .frame(width: 170, alignment: .leading)
@@ -533,17 +558,18 @@ private struct DashboardCompactRepoRow: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 9.5)
         .background(
-            isHovered ? GitXTheme.subtleFill(scheme: scheme) : GitXTheme.subtleFill(scheme: scheme).opacity(0.45),
+            hover.isHovered ? GitXTheme.subtleFill(scheme: scheme) : GitXTheme.subtleFill(scheme: scheme).opacity(0.45),
             in: RoundedRectangle(cornerRadius: 12, style: .continuous)
         )
         .overlay {
-            if isHovered {
+            if hover.isHovered {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .strokeBorder(GitXTheme.cardBorder(scheme: scheme), lineWidth: 1)
             }
         }
         .contentShape(Rectangle())
-        .onHover { isHovered = $0 }
+        .onHover { scrollTracker.setPointer(inside: $0, card: hover) }
+        .onDisappear { scrollTracker.setPointer(inside: false, card: hover) }
         .onTapGesture {
             session.selectedDestination = .repository(repo.id)
         }

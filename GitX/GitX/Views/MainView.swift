@@ -10,6 +10,8 @@ struct MainView: View {
     @State private var sidebarWidth: CGFloat = 272
     @State private var dragStartWidth: CGFloat?
     @State private var sidebarSplitSpaceId = UUID()
+    @State private var overviewScroll = ScrollActivityTracker()
+    @State private var statsScroll = ScrollActivityTracker()
 
     var body: some View {
         @Bindable var bindableStore = store
@@ -77,15 +79,15 @@ struct MainView: View {
                             Group {
                                 switch session.selectedDestination {
                                 case .dashboard:
-                                    GlobalDashboardView()
+                                    GlobalDashboardView(scrollTracker: overviewScroll)
                                 case .globalStats:
-                                    StatsDashboardView(mode: .global)
+                                    StatsDashboardView(mode: .global, scrollTracker: statsScroll)
                                 case let .repository(id):
                                     if let repo = store.repositories.first(where: { $0.id == id }) {
                                         RepositoryWorkspaceView(model: store.workspaceModel(for: repo))
                                             .id(repo.id)
                                     } else {
-                                        GlobalDashboardView()
+                                        GlobalDashboardView(scrollTracker: overviewScroll)
                                     }
                                 }
                             }
@@ -139,7 +141,10 @@ struct MainView: View {
                             if session.selectedDestination == .dashboard || session.selectedDestination == .globalStats {
                                 VStack {
                                     Spacer()
-                                    FloatingGlassDock(selection: $bindableSession.selectedDestination) {
+                                    FloatingGlassDock(
+                                        selection: $bindableSession.selectedDestination,
+                                        scrollTracker: session.selectedDestination == .globalStats ? statsScroll : overviewScroll
+                                    ) {
                                         store.addLocalRepositoryPanel()
                                     }
                                     .padding(.bottom, 18)

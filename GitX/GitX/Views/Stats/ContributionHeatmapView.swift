@@ -1,13 +1,16 @@
+import AppKit
 import SwiftUI
 
 struct ContributionHeatmapView: View {
     let weeks: [HeatmapWeek]
     var compact: Bool = false
+    let scrollTracker: ScrollActivityTracker
     var onSelectDay: ((DailyContribution) -> Void)? = nil
 
     @Environment(\.colorScheme) private var scheme
     @Environment(\.appLanguage) private var lang
-    @State private var hoveredDay: DailyContribution?
+    @State private var pointer = HeatmapPointer()
+    @State private var hoveredCell: HeatmapCell?
     @State private var selectedDayId: String?
 
     private var cellSize: CGFloat { compact ? 11 : 13.5 }
@@ -27,6 +30,7 @@ struct ContributionHeatmapView: View {
     }
 
     var body: some View {
+        let hoveredDay = hoveredCell?.day(in: weeks)
         VStack(alignment: .leading, spacing: 8) {
             ScrollView(.horizontal, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 4) {
@@ -80,19 +84,20 @@ struct ContributionHeatmapView: View {
                         }
                         .frame(width: gridWidth, height: gridHeight)
                         .contentShape(Rectangle())
+                        .background(HeatmapPointerReader(pointer: pointer).allowsHitTesting(false))
                         .onContinuousHover { phase in
+                            guard !scrollTracker.isScrolling else { return }
                             switch phase {
-                            case let .active(location):
-                                let hit = day(at: location)
-                                if hoveredDay?.id != hit?.id {
-                                    hoveredDay = hit
-                                }
-                            case .ended:
-                                hoveredDay = nil
+                            case let .active(location): updateHover(at: location)
+                            case .ended: updateHover(at: nil)
                             }
                         }
+                        .onChange(of: scrollTracker.isScrolling) { _, scrolling in
+                            // A stationary pointer may not get another hover event after momentum ends.
+                            updateHover(at: scrolling ? nil : pointer.location)
+                        }
                         .onTapGesture(coordinateSpace: .local) { location in
-                            if let hit = day(at: location) {
+                            if let hit = cell(at: location)?.day(in: weeks) {
                                 selectedDayId = hit.id
                                 onSelectDay?(hit)
                             }
@@ -101,35 +106,47 @@ struct ContributionHeatmapView: View {
                 }
                 .padding(.vertical, 2)
             }
+            .onScrollPhaseChange { _, phase in
+                scrollTracker.setScrolling(phase != .idle, source: .heatmap)
+            }
+            .onDisappear { scrollTracker.setScrolling(false, source: .heatmap) }
 
-            // Footer: Live hover detail + intensity legend
+            // Footer: Live hover detail + intensity legend (fixed height prevents card jumping on hover)
             HStack(spacing: 12) {
-                if let hoveredDay {
-                    HStack(spacing: 6) {
-                        Text(DateDisplay.fullDateString(from: hoveredDay.date, language: lang))
-                            .font(.system(size: 11, weight: .semibold))
-                        Text(lang.t("· \(hoveredDay.count) 次提交", "· \(hoveredDay.count) commits"))
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundStyle(hoveredDay.count > 0 ? Color(hex: 0x1E8E62) : .secondary)
-                        if !hoveredDay.repoBreakdown.isEmpty {
-                            let summary = hoveredDay.repoBreakdown
-                                .sorted { $0.value > $1.value }
-                                .prefix(3)
-                                .map { "\($0.key) \($0.value)" }
-                                .joined(separator: " / ")
-                            Text("(\(summary))")
-                                .font(.system(size: 10.5))
-                                .foregroundStyle(.secondary)
+                Group {
+                    if let hoveredDay {
+                        HStack(spacing: 6) {
+                            Text(DateDisplay.fullDateString(from: hoveredDay.date, language: lang))
+                                .font(.system(size: 11, weight: .semibold))
                                 .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                            Text(lang.t("· \(hoveredDay.count) 次提交", "· \(hoveredDay.count) commits"))
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(hoveredDay.count > 0 ? Color(hex: 0x1E8E62) : .secondary)
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                            if !hoveredDay.repoBreakdown.isEmpty {
+                                let summary = hoveredDay.repoBreakdown
+                                    .sorted { $0.value > $1.value }
+                                    .prefix(3)
+                                    .map { "\($0.key) \($0.value)" }
+                                    .joined(separator: " / ")
+                                Text("(\(summary))")
+                                    .font(.system(size: 10.5))
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+                            }
                         }
+                    } else {
+                        Text(compact ? lang.t("悬停格子查看当日各仓库提交分布", "Hover cells to inspect repo commit breakdown") : lang.t("悬停查看详情，点击任意日期可查看当日仓库明细", "Hover for details, click any day for repo breakdown"))
+                            .font(.system(size: 11))
+                            .foregroundStyle(.tertiary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
                     }
-                } else {
-                    Text(compact ? lang.t("悬停格子查看当日各仓库提交分布", "Hover cells to inspect repo commit breakdown") : lang.t("悬停查看详情，点击任意日期可查看当日仓库明细", "Hover for details, click any day for repo breakdown"))
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(.tertiary)
                 }
-
-                Spacer()
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
 
                 HStack(spacing: 4) {
                     Text(lang.t("少", "Less"))
@@ -144,20 +161,72 @@ struct ContributionHeatmapView: View {
                         .font(.system(size: 9.5))
                         .foregroundStyle(.tertiary)
                 }
+                .fixedSize()
             }
+            .frame(height: 18)
         }
     }
 
-    private func day(at location: CGPoint) -> DailyContribution? {
-        guard location.x >= 0, location.y >= 0 else { return nil }
-        let weekIdx = Int(location.x / step)
-        let dayIdx = Int(location.y / step)
-        guard weekIdx >= 0, weekIdx < weeks.count, dayIdx >= 0, dayIdx < 7 else { return nil }
-        let localX = location.x - CGFloat(weekIdx) * step
-        let localY = location.y - CGFloat(dayIdx) * step
-        guard localX <= cellSize, localY <= cellSize else { return nil }
-        return weeks[weekIdx].days[safe: dayIdx] ?? nil
+    private func cell(at location: CGPoint) -> HeatmapCell? {
+        HeatmapCell(at: location, cellSize: cellSize, spacing: spacing, weekCount: weeks.count)
     }
+
+    private func updateHover(at location: CGPoint?) {
+        let cell = location.flatMap(cell(at:))
+        if hoveredCell != cell { hoveredCell = cell }
+    }
+}
+
+struct HeatmapCell: Equatable {
+    let week: Int
+    let weekday: Int
+
+    init?(at point: CGPoint, cellSize: CGFloat, spacing: CGFloat, weekCount: Int) {
+        let step = cellSize + spacing
+        guard point.x >= 0, point.y >= 0,
+              point.x < CGFloat(weekCount) * step, point.y < 7 * step else { return nil }
+        week = Int(point.x / step)
+        weekday = Int(point.y / step)
+        guard point.x - CGFloat(week) * step < cellSize,
+              point.y - CGFloat(weekday) * step < cellSize else { return nil }
+    }
+
+    func day(in weeks: [HeatmapWeek]) -> DailyContribution? {
+        guard let days = weeks[safe: week]?.days else { return nil }
+        return days[safe: weekday] ?? nil
+    }
+}
+
+/// One passive view for the entire grid. Convert once at rest, including any
+/// horizontal movement inside the nested scroll view and vertical page offset.
+@MainActor
+private final class HeatmapPointer {
+    weak var view: NSView?
+
+    var location: CGPoint? {
+        guard let view, let window = view.window, window.isVisible,
+              NSWindow.windowNumber(at: NSEvent.mouseLocation, belowWindowWithWindowNumber: 0) == window.windowNumber
+        else { return nil }
+        let point = view.convert(window.mouseLocationOutsideOfEventStream, from: nil)
+        return view.visibleRect.contains(point) ? point : nil
+    }
+}
+
+private struct HeatmapPointerReader: NSViewRepresentable {
+    let pointer: HeatmapPointer
+
+    final class FlippedView: NSView {
+        override var isFlipped: Bool { true }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+
+    func makeNSView(context: Context) -> FlippedView {
+        let view = FlippedView()
+        pointer.view = view
+        return view
+    }
+
+    func updateNSView(_ nsView: FlippedView, context: Context) {}
 }
 
 private extension Array {

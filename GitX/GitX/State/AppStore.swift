@@ -688,55 +688,32 @@ final class AppStore {
         return repositories.first { $0.id == id }
     }
 
-    var dirtyCount: Int {
-        topLevelRepositories.filter { (statusSummaries[$0.id]?.totalDirtyCount ?? 0) > 0 && statusSummaries[$0.id]?.isMissing != true }.count
+    var dashboardSnapshot: RepositoryDashboardSnapshot {
+        RepositoryDashboardSnapshot(
+            repositories: repositories, summaries: statusSummaries,
+            filter: activeFilter, searchText: searchText
+        )
     }
 
-    var unpushedCount: Int {
-        topLevelRepositories.filter { (statusSummaries[$0.id]?.hasUnpushed ?? false) && statusSummaries[$0.id]?.isMissing != true }.count
-    }
+    var filteredRepositories: [SavedRepository] { dashboardSnapshot.filtered }
+    var dirtyCount: Int { count(for: .dirty) }
+    var unpushedCount: Int { count(for: .unpushed) }
+    var missingCount: Int { count(for: .missing) }
 
-    var missingCount: Int {
-        topLevelRepositories.filter { statusSummaries[$0.id]?.isMissing == true }.count
-    }
-
-    var filteredRepositories: [SavedRepository] {
-        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return topLevelRepositories.filter { repo in
-            let summary = statusSummaries[repo.id]
-            let matchesFilter: Bool
-            switch activeFilter {
-            case .all:
-                matchesFilter = true
-            case .dirty:
-                matchesFilter = (summary?.totalDirtyCount ?? 0) > 0 && summary?.isMissing != true
-            case .unpushed:
-                matchesFilter = (summary?.hasUnpushed ?? false) && summary?.isMissing != true
-            case .missing:
-                matchesFilter = summary?.isMissing == true
+    // A sidebar badge needs only one count, without allocating a filtered list
+    // or observing the dashboard search text.
+    func count(for filter: RepoFilter) -> Int {
+        let summaries = statusSummaries
+        return repositories.reduce(into: 0) { count, repo in
+            if !repo.isLinkedWorktree && filter.matches(summaries[repo.id]) {
+                count += 1
             }
-            guard matchesFilter else { return false }
-            if query.isEmpty { return true }
-            return repo.name.lowercased().contains(query) || repo.path.lowercased().contains(query)
         }
     }
 
     func repositories(in groupId: UUID?) -> [SavedRepository] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return topLevelRepositories.filter { repo in
-            guard repo.groupId == groupId else { return false }
-            if query.isEmpty { return true }
-            return repo.name.lowercased().contains(query) || repo.path.lowercased().contains(query)
-        }
-    }
-
-    func count(for filter: RepoFilter) -> Int {
-        switch filter {
-        case .all: return topLevelRepositories.count
-        case .dirty: return dirtyCount
-        case .unpushed: return unpushedCount
-        case .missing: return missingCount
-        }
+        return repositories.filter { !$0.isLinkedWorktree && $0.groupId == groupId && $0.matchesSearch(query) }
     }
 
     // MARK: - Persistence
