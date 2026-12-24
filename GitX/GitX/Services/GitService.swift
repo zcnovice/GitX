@@ -885,51 +885,49 @@ enum GitService {
 
     static func commitFiles(at path: String, hash: String) async throws -> [CommitFileStat] {
         async let numstatRes = GitRunner.shared.run(
-            args: ["show", "--numstat", "--format=", hash],
+            args: ["show", "--format=", "--numstat", "-M", "-z", "-m", "--first-parent", "--end-of-options", hash, "--"],
             in: path,
             allowFailure: true
         )
         async let nameStatusRes = GitRunner.shared.run(
-            args: ["show", "--name-status", "--format=", hash],
+            args: ["show", "--format=", "--name-status", "-M", "-z", "-m", "--first-parent", "--end-of-options", hash, "--"],
             in: path,
             allowFailure: true
         )
         let numstat = try await numstatRes
         let nameStatus = try await nameStatusRes
-
-        var statusMap: [String: (status: String, oldPath: String?)] = [:]
-        for line in nameStatus.stdout.split(separator: "\n") {
-            let parts = line.split(separator: "\t").map(String.init)
-            guard parts.count >= 2 else { continue }
-            let st = String(parts[0].prefix(1))
-            if parts.count >= 3 {
-                statusMap[parts[2]] = (st, parts[1])
-            } else {
-                statusMap[parts[1]] = (st, nil)
+        guard numstat.succeeded || nameStatus.succeeded else { return [] }
+        let numRaw = numstat.stdout
+        let nameRaw = nameStatus.stdout
+        return await Task.detached(priority: .userInitiated) {
+            Self.parseCompareFiles(numstatRaw: numRaw, nameStatusRaw: nameRaw).map { item in
+                CommitFileStat(
+                    path: item.path,
+                    oldPath: item.oldPath,
+                    status: item.status,
+                    additions: item.additions,
+                    deletions: item.deletions
+                )
             }
-        }
-
-        var stats: [CommitFileStat] = []
-        for line in numstat.stdout.split(separator: "\n") {
-            let parts = line.split(separator: "\t").map(String.init)
-            guard parts.count >= 3 else { continue }
-            let additions = Int(parts[0]) ?? 0
-            let deletions = Int(parts[1]) ?? 0
-            let filePath = parts[2]
-            let info = statusMap[filePath]
-            stats.append(CommitFileStat(
-                path: filePath,
-                oldPath: info?.oldPath,
-                status: info?.status ?? "M",
-                additions: additions,
-                deletions: deletions
-            ))
-        }
-        return stats
+        }.value
     }
 
     static func commitFileDiff(at path: String, hash: String, filePath: String, oldPath: String? = nil) async throws -> [DiffFile] {
-        var args = ["show", "--no-color", "--format=", "--unified=3", "-M", hash, "--", filePath]
+        var args = [
+            "show",
+            "--no-color",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--format=",
+            "--unified=3",
+            "-M",
+            "-m",
+            "--first-parent",
+            "--end-of-options",
+            hash,
+            "--",
+            filePath
+        ]
         if let oldPath, !oldPath.isEmpty, oldPath != filePath {
             args.append(oldPath)
         }

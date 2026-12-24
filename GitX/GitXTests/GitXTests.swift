@@ -2095,4 +2095,168 @@ struct GitConflictResolutionIntegrationTests {
         #expect(GitService.operationInProgress(at: repoPath) == nil)
         #expect(try String(contentsOf: fileURL, encoding: .utf8) == "v2-modified\n")
     }
+
+    @Test func commitFilesAndDiffForCleanMergeCommit() async throws {
+        let tempBase = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("GitXCleanMergeDiff-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempBase, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempBase) }
+
+        let repoPath = tempBase.path
+        _ = try await GitRunner.shared.run(args: ["init", "-b", "main"], in: repoPath)
+        _ = try await GitRunner.shared.run(args: ["config", "user.name", "Tester"], in: repoPath)
+        _ = try await GitRunner.shared.run(args: ["config", "user.email", "tester@example.com"], in: repoPath)
+
+        // Initial root commit
+        try "package util\n\nfunc Existing() int { return 1 }\n".write(
+            to: tempBase.appendingPathComponent("biz.go"),
+            atomically: true,
+            encoding: .utf8
+        )
+        try "package util\n\nfunc Legacy() bool { return false }\n".write(
+            to: tempBase.appendingPathComponent("deprecated.go"),
+            atomically: true,
+            encoding: .utf8
+        )
+        try "package util\n\nfunc Helper() string { return \"ok\" }\n".write(
+            to: tempBase.appendingPathComponent("old_helper.go"),
+            atomically: true,
+            encoding: .utf8
+        )
+        try "# Demo\n".write(
+            to: tempBase.appendingPathComponent("README.md"),
+            atomically: true,
+            encoding: .utf8
+        )
+        _ = try await GitRunner.shared.run(args: ["add", "."], in: repoPath)
+        _ = try await GitRunner.shared.run(args: ["commit", "-m", "init"], in: repoPath)
+        let rootHash = try await GitRunner.shared.run(args: ["rev-parse", "HEAD"], in: repoPath)
+            .stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        // Verify root commit
+        let rootFiles = try await GitService.commitFiles(at: repoPath, hash: rootHash)
+        let rootReadme = try #require(rootFiles.first(where: { $0.path == "README.md" }))
+        #expect(rootReadme.status == "A")
+        let rootDiff = try await GitService.commitFileDiff(at: repoPath, hash: rootHash, filePath: "README.md")
+        #expect(rootDiff.count == 1)
+        #expect(rootDiff[0].additionsCount > 0)
+
+        // Feature branch with M, A, D, R
+        _ = try await GitRunner.shared.run(args: ["checkout", "-b", "feature/show_push"], in: repoPath)
+        try "package util\n\nfunc Existing() int { return 1 }\nfunc ShowHotPush() bool { return true }\n".write(
+            to: tempBase.appendingPathComponent("biz.go"),
+            atomically: true,
+            encoding: .utf8
+        )
+        try "package util\n\nfunc TestShowHotPush() {}\n".write(
+            to: tempBase.appendingPathComponent("biz_test.go"),
+            atomically: true,
+            encoding: .utf8
+        )
+        _ = try await GitRunner.shared.run(args: ["rm", "deprecated.go"], in: repoPath)
+        _ = try await GitRunner.shared.run(args: ["mv", "old_helper.go", "helper.go"], in: repoPath)
+        _ = try await GitRunner.shared.run(args: ["add", "."], in: repoPath)
+        _ = try await GitRunner.shared.run(args: ["commit", "-m", "feat: show push"], in: repoPath)
+
+        // Diverging commit on main
+        _ = try await GitRunner.shared.run(args: ["checkout", "main"], in: repoPath)
+        try "# Demo\n\nUpdated on main\n".write(
+            to: tempBase.appendingPathComponent("README.md"),
+            atomically: true,
+            encoding: .utf8
+        )
+        _ = try await GitRunner.shared.run(args: ["commit", "-am", "docs: update readme"], in: repoPath)
+
+        // Clean 2-parent merge commit
+        _ = try await GitRunner.shared.run(
+            args: ["merge", "--no-ff", "feature/show_push", "-m", "Merge branch 'feature/show_push' into 'main'"],
+            in: repoPath
+        )
+        let mergeHash = try await GitRunner.shared.run(args: ["rev-parse", "HEAD"], in: repoPath)
+            .stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        let mergeFiles = try await GitService.commitFiles(at: repoPath, hash: mergeHash)
+        let biz = try #require(mergeFiles.first(where: { $0.path == "biz.go" }))
+        #expect(biz.status == "M")
+        #expect(biz.additions > 0)
+
+        let bizTest = try #require(mergeFiles.first(where: { $0.path == "biz_test.go" }))
+        #expect(bizTest.status == "A")
+        #expect(bizTest.additions > 0)
+
+        let deprecated = try #require(mergeFiles.first(where: { $0.path == "deprecated.go" }))
+        #expect(deprecated.status == "D")
+        #expect(deprecated.deletions > 0)
+
+        let helper = try #require(mergeFiles.first(where: { $0.path == "helper.go" }))
+        #expect(helper.status == "R")
+        #expect(helper.oldPath == "old_helper.go")
+
+        let bizDiff = try await GitService.commitFileDiff(at: repoPath, hash: mergeHash, filePath: "biz.go")
+        #expect(bizDiff.count == 1)
+        let bizAddedLines = bizDiff[0].hunks.flatMap(\.lines).filter { $0.kind == .addition }.map(\.content)
+        #expect(bizAddedLines.contains(where: { $0.contains("ShowHotPush") }))
+
+        let bizTestDiff = try await GitService.commitFileDiff(at: repoPath, hash: mergeHash, filePath: "biz_test.go")
+        #expect(bizTestDiff.count == 1)
+        #expect(bizTestDiff[0].additionsCount > 0)
+
+        let deprecatedDiff = try await GitService.commitFileDiff(at: repoPath, hash: mergeHash, filePath: "deprecated.go")
+        #expect(deprecatedDiff.count == 1)
+        #expect(deprecatedDiff[0].deletionsCount > 0)
+
+        let helperDiff = try await GitService.commitFileDiff(
+            at: repoPath,
+            hash: mergeHash,
+            filePath: "helper.go",
+            oldPath: "old_helper.go"
+        )
+        #expect(helperDiff.count == 1)
+        #expect(helperDiff[0].oldPath == "old_helper.go")
+        #expect(helperDiff[0].newPath == "helper.go")
+    }
+
+    @Test func commitFilesAndDiffForConflictResolvedMergeCommit() async throws {
+        let tempBase = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("GitXConflictMergeDiff-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempBase, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempBase) }
+
+        let repoPath = tempBase.path
+        _ = try await GitRunner.shared.run(args: ["init", "-b", "main"], in: repoPath)
+        _ = try await GitRunner.shared.run(args: ["config", "user.name", "Tester"], in: repoPath)
+        _ = try await GitRunner.shared.run(args: ["config", "user.email", "tester@example.com"], in: repoPath)
+
+        let bizURL = tempBase.appendingPathComponent("biz.go")
+        try "package util\n\nfunc Limit() int { return 3 }\n".write(to: bizURL, atomically: true, encoding: .utf8)
+        _ = try await GitRunner.shared.run(args: ["add", "biz.go"], in: repoPath)
+        _ = try await GitRunner.shared.run(args: ["commit", "-m", "init"], in: repoPath)
+
+        _ = try await GitRunner.shared.run(args: ["checkout", "-b", "feature/hotfix"], in: repoPath)
+        try "package util\n\nfunc Limit() int { return 5 }\n".write(to: bizURL, atomically: true, encoding: .utf8)
+        _ = try await GitRunner.shared.run(args: ["commit", "-am", "fix: limit 5"], in: repoPath)
+
+        _ = try await GitRunner.shared.run(args: ["checkout", "main"], in: repoPath)
+        try "package util\n\n// main edit\nfunc Limit() int { return 4 }\n".write(to: bizURL, atomically: true, encoding: .utf8)
+        _ = try await GitRunner.shared.run(args: ["commit", "-am", "fix: limit 4"], in: repoPath)
+
+        let mergeRes = try await GitRunner.shared.run(args: ["merge", "--no-ff", "feature/hotfix"], in: repoPath, allowFailure: true)
+        #expect(!mergeRes.succeeded)
+
+        try "package util\n\n// merged limit\nfunc Limit() int { return 5 }\n".write(to: bizURL, atomically: true, encoding: .utf8)
+        _ = try await GitRunner.shared.run(args: ["add", "biz.go"], in: repoPath)
+        _ = try await GitRunner.shared.run(args: ["commit", "-m", "Merge conflict resolved"], in: repoPath)
+        let mergeHash = try await GitRunner.shared.run(args: ["rev-parse", "HEAD"], in: repoPath)
+            .stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        let mergeFiles = try await GitService.commitFiles(at: repoPath, hash: mergeHash)
+        let biz = try #require(mergeFiles.first(where: { $0.path == "biz.go" }))
+        #expect(biz.status == "M")
+
+        let bizDiff = try await GitService.commitFileDiff(at: repoPath, hash: mergeHash, filePath: "biz.go")
+        #expect(bizDiff.count == 1)
+        #expect(bizDiff[0].additionsCount > 0)
+        let addedLines = bizDiff[0].hunks.flatMap(\.lines).filter { $0.kind == .addition }.map(\.content)
+        #expect(addedLines.contains(where: { $0.contains("merged limit") || $0.contains("return 5") }))
+    }
 }
