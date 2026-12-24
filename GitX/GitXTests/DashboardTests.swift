@@ -69,3 +69,26 @@ struct HeatmapHoverTests {
         #expect(empty?.day(in: [week]) == nil)
     }
 }
+
+@MainActor
+struct DockSurfaceTests {
+    @Test func glassFollowsOnlyTheActivePage() {
+        let overview = ScrollActivityTracker()
+        let stats = ScrollActivityTracker()
+        func surface(_ tracker: ScrollActivityTracker) -> DockSurface {
+            DockSurface(scrolling: tracker.isScrolling, reduceTransparency: false)
+        }
+        #expect(surface(overview) == .glass)
+        overview.setScrolling(true)
+        #expect(surface(overview) == .lightweight)
+        #expect(surface(stats) == .glass)
+        overview.setScrolling(false)
+        #expect(surface(overview) == .glass)
+    }
+
+    @Test func reducedTransparencyStaysOpaque() {
+        for scrolling in [true, false] {
+            #expect(DockSurface(scrolling: scrolling, reduceTransparency: true) == .opaque)
+        }
+    }
+}

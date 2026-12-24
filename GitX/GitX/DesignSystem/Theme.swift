@@ -788,8 +788,47 @@ struct GlassSheetBadgeIcon: View {
 
 // MARK: - FloatingGlassDock
 
+enum DockSurface: Equatable {
+    case glass, lightweight, opaque
+
+    init(scrolling: Bool, reduceTransparency: Bool) {
+        self = reduceTransparency ? .opaque : (scrolling ? .lightweight : .glass)
+    }
+}
+
+/// Observe scroll transitions only in the background, keeping the buttons and
+/// matched geometry alive. Remove the blur entirely while content is moving.
+private struct DockBackground<S: Shape>: View {
+    let shape: S
+    let tracker: ScrollActivityTracker
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let surface = DockSurface(scrolling: tracker.isScrolling, reduceTransparency: reduceTransparency)
+        let tint = scheme == .dark ? Color(hex: 0x1A1F2D) : Color.white
+        ZStack {
+            switch surface {
+            case .glass:
+                GlassMenuTint()
+                    .background(.ultraThinMaterial)
+                    .clipShape(shape)
+                    .transition(.opacity)
+            case .lightweight:
+                shape.fill(tint.opacity(0.94))
+            case .opaque:
+                shape.fill(tint)
+            }
+        }
+        .animation(surface == .glass && !reduceMotion ? .easeOut(duration: 0.16) : nil, value: surface)
+        .allowsHitTesting(false)
+    }
+}
+
 struct FloatingGlassDock: View {
     @Binding var selection: NavigationDestination
+    let scrollTracker: ScrollActivityTracker
     var onAddRepo: () -> Void
     @Namespace private var dockNamespace
     @Environment(\.colorScheme) private var scheme
@@ -851,8 +890,7 @@ struct FloatingGlassDock: View {
             }
             .padding(5)
             .background {
-                Capsule(style: .continuous)
-                    .fill(scheme == .dark ? Color(hex: 0x1A1F2D).opacity(0.94) : Color.white.opacity(0.94))
+                DockBackground(shape: Capsule(style: .continuous), tracker: scrollTracker)
                     .shadow(color: Color.black.opacity(scheme == .dark ? 0.36 : 0.12), radius: 14, x: 0, y: 6)
             }
             .overlay {
@@ -866,8 +904,7 @@ struct FloatingGlassDock: View {
                     .foregroundStyle(scheme == .dark ? Color(hex: 0x34D399) : Color(hex: 0x1E8E62))
                     .frame(width: 40, height: 40)
                     .background {
-                        Circle()
-                            .fill(scheme == .dark ? Color(hex: 0x1A1F2D).opacity(0.94) : Color.white.opacity(0.94))
+                        DockBackground(shape: Circle(), tracker: scrollTracker)
                             .shadow(color: Color.black.opacity(scheme == .dark ? 0.32 : 0.12), radius: 12, x: 0, y: 5)
                     }
                     .overlay {

@@ -8,6 +8,7 @@ enum StatsDashboardMode {
 
 struct StatsDashboardView: View {
     let mode: StatsDashboardMode
+    let scrollTracker: ScrollActivityTracker
     var externalStats: StatsSnapshot? = nil
     var externalLoading: Bool = false
     var onRefresh: (() async -> Void)? = nil
@@ -18,7 +19,6 @@ struct StatsDashboardView: View {
     @Environment(\.appLanguage) private var lang
     @State private var selectedDay: DailyContribution?
     @State private var isRefreshHovered = false
-    @State private var scrollTracker = ScrollActivityTracker()
 
     private var stats: StatsSnapshot? {
         switch mode {

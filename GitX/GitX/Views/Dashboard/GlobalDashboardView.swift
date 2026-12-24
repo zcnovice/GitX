@@ -1,11 +1,11 @@
 import SwiftUI
 
 struct GlobalDashboardView: View {
+    let scrollTracker: ScrollActivityTracker
     @Environment(AppStore.self) private var store
     @Environment(WindowSession.self) private var session
     @Environment(\.colorScheme) private var scheme
     @Environment(\.appLanguage) private var lang
-    @State private var scrollTracker = ScrollActivityTracker()
 
     private let columns = [
         GridItem(.adaptive(minimum: 270, maximum: 400), spacing: 14)

@@ -5,6 +5,7 @@ struct RepositoryWorkspaceView: View {
     @Environment(AppStore.self) private var store
     @Environment(\.colorScheme) private var scheme
     @Environment(\.appLanguage) private var lang
+    @State private var statsScroll = ScrollActivityTracker()
     @State private var confirmDialog: GlassConfirmDialogData? = nil
 
     private var repository: SavedRepository { model.repository }
@@ -97,6 +98,7 @@ struct RepositoryWorkspaceView: View {
                         case .stats:
                             StatsDashboardView(
                                 mode: .singleRepo(repository),
+                                scrollTracker: statsScroll,
                                 externalStats: model.repoStats,
                                 externalLoading: model.isLoadingStats,
                                 onRefresh: { await model.loadStats(force: true) }
