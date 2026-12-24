@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 @testable import GitX
 
@@ -241,6 +242,89 @@ extension GitTrackingBranchTests {
             try await git.run(args: ["update-ref", "-d", "refs/heads/feat/demo"], in: server)
             await #expect(throws: GitError.self) {
                 try await GitService.fetchBranchSource(at: path, remote: "team/fork", selected: latest)
+            }
+        }
+    }
+}
+
+extension GitTrackingBranchTests {
+    @MainActor @Test func checkoutConflictPreservesEditsAndAllowsCreationWithoutSwitching() async throws {
+        try await withRepo { path in
+            let git = GitRunner.shared
+            let file = URL(fileURLWithPath: path).appendingPathComponent("file.txt")
+            try "old".write(to: file, atomically: true, encoding: .utf8)
+            for args in [["remote", "add", "origin", "."], ["add", "file.txt"], ["commit", "-m", "old"],
+                         ["update-ref", "refs/remotes/origin/feature", "HEAD"]] {
+                try await git.run(args: args, in: path)
+            }
+            try "new".write(to: file, atomically: true, encoding: .utf8)
+            try await git.run(args: ["commit", "-am", "new"], in: path)
+            try "unsaved".write(to: file, atomically: true, encoding: .utf8)
+
+            let store = AppStore(persistence: RepoStorePersistence(baseDirectory: URL(fileURLWithPath: path).appendingPathComponent("config")))
+            let model = RepositoryWorkspaceModel(repository: SavedRepository(name: "Test", path: path), appStore: store)
+            let branches = try await GitService.branches(at: path)
+            let remote = try #require(branches.first { $0.isRemote })
+            model.openCreateBranchSheet(from: .remote(remote))
+            let failure = await model.createBranch(name: "feature", source: .remote(remote), checkout: true)
+            #expect(failure != nil)
+            #expect(model.showCreateBranchSheet)
+            let retry = await model.createBranch(name: "feature", source: .remote(remote), checkout: false)
+            #expect(retry == nil)
+            let after = try await GitService.branches(at: path)
+            #expect(after.first { $0.isCurrent }?.localName == "main")
+            #expect(after.first { $0.fullRef == "refs/heads/feature" }?.upstreamRef == remote.fullRef)
+            #expect(try String(contentsOf: file, encoding: .utf8) == "unsaved")
+        }
+    }
+
+    @MainActor @Test func cancellingPushLeavesRemoteUnchanged() async throws {
+        try await withRepo { path in
+            let git = GitRunner.shared
+            for args in [["init", "--bare", "server.git"], ["remote", "add", "origin", "server.git"],
+                         ["push", "-u", "origin", "HEAD:refs/heads/feat/demo"],
+                         ["commit", "--allow-empty", "-m", "local"]] {
+                try await git.run(args: args, in: path)
+            }
+            let refs = ["--git-dir=server.git", "for-each-ref", "--format=%(refname) %(objectname)"]
+            let before = try await git.run(args: refs, in: path)
+            let store = AppStore(persistence: RepoStorePersistence(baseDirectory: URL(fileURLWithPath: path).appendingPathComponent("config")))
+            let model = RepositoryWorkspaceModel(repository: SavedRepository(name: "Test", path: path), appStore: store)
+            await model.push(tags: true, forceWithLease: true)
+            let choice = try #require(model.pendingPush)
+            #expect(choice.tags && choice.forceWithLease)
+            #expect(!before.stdout.contains(choice.tip))
+            model.pendingPush = nil
+            let after = try await git.run(args: refs, in: path)
+            #expect(before.stdout == after.stdout)
+        }
+    }
+
+    @MainActor @Test func branchSheetsFitInBothLanguages() async throws {
+        try await withRepo { path in
+            for args in [["remote", "add", "origin", "."], ["update-ref", "refs/remotes/origin/feat/demo", "HEAD"],
+                         ["branch", "--set-upstream-to=origin/feat/demo", "main"]] {
+                try await GitRunner.shared.run(args: args, in: path)
+            }
+            let store = AppStore(persistence: RepoStorePersistence(baseDirectory: URL(fileURLWithPath: path).appendingPathComponent("config")))
+            let model = RepositoryWorkspaceModel(repository: SavedRepository(name: "Test", path: path), appStore: store)
+            model.branches = try await GitService.branches(at: path)
+            model.remotes = try await GitService.remotes(at: path)
+            let remote = try #require(model.branches.first { $0.isRemote })
+            let pending = try await GitService.pushChoice(at: path)
+            let choice = try #require(pending)
+            for lang in AppLanguage.allCases {
+                let push = NSHostingView(rootView: BranchPushSheet(model: model, choice: choice).environment(\.appLanguage, lang))
+                let size = push.fittingSize
+                #expect(size.width == 460)
+                #expect((180...650).contains(size.height))
+                for source in [BranchCreationSource.current, .remote(remote), .commit(choice.tip)] {
+                    model.openCreateBranchSheet(from: source)
+                    let sheet = NSHostingView(rootView: CreateBranchSheet(model: model).environment(\.appLanguage, lang))
+                    let layout = sheet.fittingSize
+                    #expect(layout.width == 492)
+                    #expect((180...650).contains(layout.height))
+                }
             }
         }
     }
