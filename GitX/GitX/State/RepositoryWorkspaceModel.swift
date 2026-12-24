@@ -1176,7 +1176,7 @@ final class RepositoryWorkspaceModel {
 
     // MARK: - Staging & Hunk Actions
 
-    func performAction(_ label: String, operation: @escaping () async throws -> Void) async {
+    func performAction(_ label: String, onFailure: ((Error) -> Void)? = nil, operation: @escaping () async throws -> Void) async {
         isBusy = true
         busyMessage = label
         errorMessage = nil
@@ -1202,6 +1202,10 @@ final class RepositoryWorkspaceModel {
             appStore?.showToast(L10n.t("\(label)完成", "\(label) completed"))
         } catch {
             await refreshStatusAndChanges()
+            if let onFailure {
+                onFailure(error)
+                return
+            }
             if hasConflicts {
                 selectedTab = .changes
                 selectFirstConflictedFile()
@@ -2814,11 +2818,20 @@ final class RepositoryWorkspaceModel {
         showCreateBranchSheet = true
     }
 
-    func createBranch(name: String, source: BranchCreationSource, checkout: Bool) async {
-        await performAction(L10n.t("创建分支 \(name)", "Create branch \(name)")) {
-            try await GitService.createBranch(at: self.repository.path, name: name, source: source, checkout: checkout)
+    func performBranchAction(_ label: String, operation: @escaping () async throws -> Void) async -> String? {
+        guard !isBusy else { return L10n.t("正在执行其他操作，请稍后重试。", "Another operation is in progress.") }
+        var failure: String?
+        await performAction(label, onFailure: { failure = BranchActionError.detail($0) }) {
+            try await operation()
             await self.loadBranchesAndMeta(force: true)
             if self.historyLoadedOnce { await self.loadHistory(reset: true) }
+        }
+        return failure
+    }
+
+    func createBranch(name: String, source: BranchCreationSource, checkout: Bool) async -> String? {
+        await performBranchAction(L10n.t("创建分支 \(name)", "Create branch \(name)")) {
+            try await GitService.createBranch(at: self.repository.path, name: name, source: source, checkout: checkout)
         }
     }
 

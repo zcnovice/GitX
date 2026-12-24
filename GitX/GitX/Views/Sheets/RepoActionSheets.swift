@@ -67,6 +67,9 @@ struct CreateBranchSheet: View {
 
     @State private var branchName: String
     @State private var checkoutAfter = true
+    @State private var isSubmitting = false
+    @State private var validatedName: String?
+    @State private var failure: String?
     private let source: BranchCreationSource
 
     init(model: RepositoryWorkspaceModel) {
@@ -124,6 +127,9 @@ struct CreateBranchSheet: View {
                         }
                 }
 
+                if let failure {
+                    Text(failure).font(.callout).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+                }
                 GlassHairlineDivider()
 
                 HStack {
@@ -152,19 +158,36 @@ struct CreateBranchSheet: View {
                     submit()
                 }
                 .buttonStyle(GlassPrimaryButtonStyle(accentIndex: accentIndex, size: .regular))
-                .disabled(trimmedBranchName.isEmpty)
+                .disabled(validatedName != trimmedBranchName || model.isBusy)
                 .keyboardShortcut(.defaultAction)
             }
         }
         .frame(width: 440)
+        .disabled(isSubmitting)
+        .interactiveDismissDisabled(isSubmitting)
+        .task(id: trimmedBranchName) {
+            let name = trimmedBranchName
+            validatedName = nil
+            failure = nil
+            guard !name.isEmpty else { return }
+            do {
+                try await Task.sleep(for: .milliseconds(180))
+                try await GitService.validateBranchName(at: model.repository.path, name: name, branches: model.branches)
+                if !Task.isCancelled { validatedName = name }
+            } catch {
+                if !Task.isCancelled { failure = BranchActionError.detail(error) }
+            }
+        }
     }
 
     private func submit() {
         let name = trimmedBranchName
-        guard !name.isEmpty else { return }
+        guard validatedName == name, !isSubmitting, !model.isBusy else { return }
+        isSubmitting = true
         Task {
-            await model.createBranch(name: name, source: source, checkout: checkoutAfter)
-            dismiss()
+            failure = await model.createBranch(name: name, source: source, checkout: checkoutAfter)
+            isSubmitting = false
+            if failure == nil { dismiss() }
         }
     }
 }

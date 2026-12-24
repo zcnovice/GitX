@@ -946,7 +946,7 @@ enum GitService {
 
     static func branches(at path: String) async throws -> [GitBranch] {
         let sep = "\u{1f}"
-        let format = "%(refname:short)\(sep)%(refname)\(sep)%(HEAD)\(sep)%(upstream:short)\(sep)%(upstream:track)\(sep)%(objectname:short)\(sep)%(contents:subject)\(sep)%(committerdate:unix)"
+        let format = "%(refname:short)\(sep)%(refname)\(sep)%(HEAD)\(sep)%(upstream:short)\(sep)%(upstream:track)\(sep)%(objectname:short)\(sep)%(contents:subject)\(sep)%(committerdate:unix)\(sep)%(upstream)\(sep)%(symref)"
         let result = try await GitRunner.shared.run(
             args: ["for-each-ref", "--format=\(format)", "refs/heads", "refs/remotes"],
             in: path,
@@ -954,13 +954,15 @@ enum GitService {
         )
         guard result.succeeded else { return [] }
 
+        let names = try await GitRunner.shared.run(args: ["remote"], in: path)
+        let remotes = names.stdout.split(separator: "\n").map(String.init).sorted { $0.count > $1.count }
         var list: [GitBranch] = []
         for line in result.stdout.split(separator: "\n") {
             let fields = line.split(separator: "\u{1f}", omittingEmptySubsequences: false).map(String.init)
             guard fields.count >= 8 else { continue }
             let shortName = fields[0]
             let fullRef = fields[1]
-            if shortName.hasSuffix("/HEAD") { continue }
+            if fields.count > 9 && !fields[9].isEmpty { continue }
             let isRemote = fullRef.hasPrefix("refs/remotes/")
             let isCurrent = fields[2].trimmingCharacters(in: .whitespaces) == "*"
             let upstream = fields[3].isEmpty ? nil : fields[3]
@@ -974,6 +976,8 @@ enum GitService {
                 isRemote: isRemote,
                 isCurrent: isCurrent,
                 upstream: upstream,
+                upstreamRef: fields.count > 8 && !fields[8].isEmpty ? fields[8] : nil,
+                remoteName: isRemote ? remotes.first { fullRef.hasPrefix("refs/remotes/\($0)/") } : nil,
                 ahead: ahead,
                 behind: behind,
                 lastCommitHash: fields[5],
@@ -1007,6 +1011,7 @@ enum GitService {
     }
 
     static func createBranch(at path: String, name: String, source: BranchCreationSource = .current, checkout: Bool = true) async throws {
+        try await validateBranchName(at: path, name: name, branches: branches(at: path))
         let args: [String]
         switch source {
         case .current:
