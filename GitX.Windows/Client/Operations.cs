@@ -22,16 +22,6 @@ public sealed partial class Repository
 
     public Task<string> Fetch(CancellationToken token) => Git(["fetch", "--all", "--prune"], token);
     public Task<string> Pull(bool rebase) => Git(["pull", rebase ? "--rebase" : "--no-rebase", "--no-edit"], default);
-    public Task<string> Push(string remote, string branch, bool tags, bool lease)
-    {
-        if (branch == "(detached)" || branch.StartsWith('-') || remote.StartsWith('-'))
-            throw new ArgumentException("请先切换本地分支。 / Switch to a local branch first.");
-        List<string> args = ["push", "--set-upstream"];
-        if (tags) args.Add("--tags");
-        if (lease) args.Add("--force-with-lease");
-        args.AddRange(["--", remote, $"refs/heads/{branch}:refs/heads/{branch}"]);
-        return Git(args.ToArray(), default);
-    }
 
     public async Task<string[]> Names(string kind, CancellationToken token)
     {

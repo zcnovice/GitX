@@ -68,6 +68,32 @@ internal static class BranchChecks
         var active = (await repo.Branches(default)).Local.Single(b => b.Current);
         check(active.Name == "alias" && active.Upstream == source.FullRef && active.Subject == "local",
             "fetch selected latest tip and switch with tracking despite ambiguous short name");
+        var plan = await repo.PreparePush(default);
+        check(plan.NeedsChoice && plan.UpstreamLabel == "team/fork/feat/demo" && plan.SameNameLabel == "team/fork/alias"
+            && await Rejects<InvalidOperationException>(() => repo.Push("team/fork", "alias", false, false)),
+            "mismatched branch requires an explicit target");
+        await RunGit("commit", "-qm", "ahead", "--allow-empty");
+        check(await Rejects<InvalidOperationException>(() => repo.Push(plan, PushDestination.Upstream, false, false)),
+            "reject confirmation after the tip changes");
+        var latest = await repo.PreparePush(default);
+        await repo.Push(latest, PushDestination.Upstream, false, true);
+        await RunGit("--git-dir=server.git", "show-ref", "--verify", "--quiet", "refs/heads/feat/demo");
+        var pushed = await repo.Branches(default);
+        check(pushed.Tracking.Single(b => b.FullRef == source.FullRef).Hash == latest.Tip &&
+            !pushed.Tracking.Any(b => b.Label == latest.SameNameLabel), "lease push only to upstream");
+        await RunGit("tag", "push-test");
+        await repo.Push(latest, PushDestination.CreateSameName, true, false);
+        await RunGit("--git-dir=server.git", "show-ref", "--verify", "--quiet", "refs/tags/push-test");
+        check((await repo.Branches(default)).Tracking.Single(b => b.Label == latest.SameNameLabel).Hash == latest.Tip
+            && (await repo.PreparePush(default)).Upstream == source.FullRef, "publish same-name branch with tags without changing upstream");
+        await RunGit("commit", "-qm", "later", "--allow-empty");
+        var next = await repo.PreparePush(default);
+        check(await Rejects<IOException>(() => repo.Push(next, PushDestination.CreateSameName, false, true)),
+            "create-only push cannot update an existing remote branch");
+        await repo.Action("detach", source.Label);
+        check((await repo.Status(default)).Head == latest.Tip &&
+            await Rejects<InvalidOperationException>(() => repo.PreparePush(default)), "explicit detached checkout and push guard");
+        await repo.Action("switch", "alias");
         await RunGit("--git-dir=server.git", "update-ref", "-d", "refs/heads/feat/demo");
         check(await Rejects<IOException>(() => repo.FetchBranches("team/fork", default, source)), "deleted remote source fails explicit fetch");
     }

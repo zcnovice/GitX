@@ -326,7 +326,13 @@ public sealed partial class MainWindow
         var remotes = await repo!.Names("remote", lifetime.Token);
         if (remotes.Length == 0) { Notice.Text = T("请先添加远程仓库", "Add a remote first"); return; }
         var dark = IsDark;
-        string branch = snapshot!.Branch;
+        var plan = await repo.PreparePush(lifetime.Token);
+        string branch = plan.Local;
+        if (plan.NeedsChoice)
+        {
+            await ChoosePushDestination(plan);
+            return;
+        }
         var dialog = new ContentDialog
         {
             PrimaryButtonText = T("开始推送", "Push"),
@@ -334,7 +340,8 @@ public sealed partial class MainWindow
             DefaultButton = ContentDialogButton.Primary
         };
         ConfigureSheetDialog(dialog, 460);
-        var remoteCombo = Choices("", remotes, Math.Max(0, Array.IndexOf(remotes, "origin")));
+        var preferred = remotes.Contains(plan.PushRemote) ? plan.PushRemote : "origin";
+        var remoteCombo = Choices("", remotes, Math.Max(0, Array.IndexOf(remotes, preferred)));
         remoteCombo.Header = null;
         var tagsToggle = new ToggleSwitch { IsOn = false };
         var leaseToggle = new ToggleSwitch { IsOn = false };
@@ -347,6 +354,6 @@ public sealed partial class MainWindow
             SheetSwitchRow(T("受保护的强制推送 (--force-with-lease)", "Force with Lease"), T("仅当远端未被他人更新时允许覆盖", "Allow force push only if remote has no new commits"), leaseToggle)));
         dialog.Content = body;
         if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
-        await RunGit(() => repo.Push(remotes[remoteCombo.SelectedIndex], branch, tagsToggle.IsOn, leaseToggle.IsOn));
+        await RunGit(() => repo.Push(plan, PushDestination.Normal, tagsToggle.IsOn, leaseToggle.IsOn, remotes[remoteCombo.SelectedIndex]));
     }
 }
