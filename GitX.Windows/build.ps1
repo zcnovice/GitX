@@ -38,7 +38,11 @@ try {
         (Join-Path $out 'Assets/GitX.ico')
     )
     foreach ($item in $required) {
-        if (!(Test-Path $item)) { throw "Missing required publish output: $item" }
+        if (!(Test-Path $item)) {
+            Write-Host '--- Existing .pri / .xbf files in publish output ---'
+            Get-ChildItem -Path $out -Recurse -Include '*.pri', '*.xbf' -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_.FullName }
+            throw "Missing required publish output: $item"
+        }
     }
     dotnet run --project GitX.Windows/Tests -c $Configuration -- $bridge
     if ($LASTEXITCODE -ne 0) { throw 'GitX integration tests failed' }
