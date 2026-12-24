@@ -228,6 +228,7 @@ final class RepositoryWorkspaceModel {
     var isLoadingStats: Bool = false
 
     // Sheets
+    var pendingPush: BranchPush?
     var showCreateBranchSheet: Bool = false
     private(set) var branchCreationSource: BranchCreationSource = .current
     var showSaveStashSheet: Bool = false
@@ -1357,8 +1358,13 @@ final class RepositoryWorkspaceModel {
             isAmend = false
             if shouldPush {
                 busyMessage = L10n.t("正在推送...", "Pushing...")
-                try await GitService.push(at: repository.path)
-                appStore?.showToast(L10n.t("已提交并推送到远端", "Committed and pushed to remote"))
+                if let choice = try await GitService.pushChoice(at: repository.path) {
+                    pendingPush = choice
+                    appStore?.showToast(L10n.t("已提交，请选择推送目标", "Committed. Choose a push destination."))
+                } else {
+                    try await GitService.push(at: repository.path)
+                    appStore?.showToast(L10n.t("已提交并推送到远端", "Committed and pushed to remote"))
+                }
             } else {
                 appStore?.showToast(L10n.t("提交成功", "Commit succeeded"))
             }
@@ -1910,10 +1916,27 @@ final class RepositoryWorkspaceModel {
     }
 
     func push(tags: Bool = false, forceWithLease: Bool = false) async {
+        guard !isBusy, pendingPush == nil else { return }
+        do {
+            if let choice = try await GitService.pushChoice(at: repository.path, tags: tags, forceWithLease: forceWithLease) {
+                pendingPush = choice
+                return
+            }
+        } catch {
+            errorMessage = error.localizedDescription
+            return
+        }
+        guard !isBusy, pendingPush == nil else { return }
         await performAction(forceWithLease ? L10n.t("强推 (with-lease)", "Force push (with-lease)") : L10n.t("推送", "Push")) {
             try await GitService.push(at: self.repository.path, tags: tags, forceWithLease: forceWithLease)
             if self.historyLoadedOnce { await self.loadHistory(reset: true, preserveSelection: true) }
             await self.loadBranchesAndMeta(force: true)
+        }
+    }
+
+    func push(choice: BranchPush, target: BranchPush.Target) async -> String? {
+        await performBranchAction(L10n.t("推送", "Push")) {
+            try await GitService.push(at: self.repository.path, choice: choice, target: target)
         }
     }
 

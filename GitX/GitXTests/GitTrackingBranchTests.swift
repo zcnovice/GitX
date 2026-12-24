@@ -142,3 +142,35 @@ extension GitTrackingBranchTests {
         }
     }
 }
+
+extension GitTrackingBranchTests {
+    @Test func explicitPushTargetsAreIndependentAndStaleChoicesAreRejected() async throws {
+        try await withRepo { path in
+            let git = GitRunner.shared
+            for args in [["init", "--bare", "upstream.git"], ["remote", "add", "team/fork", "upstream.git"],
+                         ["push", "-u", "team/fork", "HEAD:refs/heads/feat/demo"],
+                         ["commit", "--allow-empty", "-m", "local"]] {
+                try await git.run(args: args, in: path)
+            }
+            let pending = try await GitService.pushChoice(at: path)
+            let choice = try #require(pending)
+            #expect(choice.upstreamLabel == "team/fork/feat/demo")
+            #expect(choice.sameNameLabel == "team/fork/main")
+            try await GitService.push(at: path, choice: choice, target: .upstream)
+            try await GitService.push(at: path, choice: choice, target: .sameName)
+            let refs = try await git.run(args: ["--git-dir=upstream.git", "rev-parse", "refs/heads/main", "refs/heads/feat/demo"], in: path)
+            #expect(refs.stdout.split(separator: "\n").map(String.init) == [choice.tip, choice.tip])
+            let upstream = try await git.run(args: ["rev-parse", "--symbolic-full-name", "@{u}"], in: path)
+            #expect(upstream.stdout.trimmingCharacters(in: .newlines) == "refs/remotes/team/fork/feat/demo")
+            try await git.run(args: ["commit", "--allow-empty", "-m", "later"], in: path)
+            await #expect(throws: BranchActionError.self) {
+                try await GitService.push(at: path, choice: choice, target: .upstream)
+            }
+            let updated = try await GitService.pushChoice(at: path)
+            let next = try #require(updated)
+            await #expect(throws: GitError.self) {
+                try await GitService.push(at: path, choice: next, target: .sameName)
+            }
+        }
+    }
+}
