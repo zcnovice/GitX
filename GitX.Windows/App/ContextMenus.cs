@@ -11,6 +11,17 @@ namespace GitX.Desktop;
 
 public sealed partial class MainWindow
 {
+    private static MenuFlyout LazyMenu(Action<MenuFlyout> populate)
+    {
+        var menu = new MenuFlyout();
+        menu.Opening += (_, _) =>
+        {
+            menu.Items.Clear();
+            populate(menu);
+        };
+        return menu;
+    }
+
     private void AttachContextMenus()
     {
         var sidebarMenu = new MenuFlyout();

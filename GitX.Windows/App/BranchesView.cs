@@ -14,19 +14,21 @@ public sealed partial class MainWindow
     private async Task RenderBranchDrawer()
     {
         BranchDrawerHost.Children.Clear();
-        if (repo == null) return;
+        var currentRepo = repo;
+        if (currentRepo == null || !branchDrawerVisible) return;
         var dark = IsDark;
         string[] locals = [], remotes = [], tags = [], stashes = [];
         Worktree[] trees = [];
         try
         {
-            locals = await repo.Names("local", lifetime.Token);
-            remotes = await repo.Names("tracking", lifetime.Token);
-            tags = await repo.Names("tag", lifetime.Token);
-            stashes = await repo.Names("stash", lifetime.Token);
-            trees = await repo.Worktrees(lifetime.Token);
+            locals = await currentRepo.Names("local", lifetime.Token);
+            remotes = await currentRepo.Names("tracking", lifetime.Token);
+            tags = await currentRepo.Names("tag", lifetime.Token);
+            stashes = await currentRepo.Names("stash", lifetime.Token);
+            trees = await currentRepo.Worktrees(lifetime.Token);
         }
         catch { return; }
+        if (repo != currentRepo || !branchDrawerVisible) return;
 
         void Section(string key, string title, string glyph, Color tint, int count, Action<StackPanel> populate, Func<Task>? plusAction = null)
         {
@@ -39,7 +41,7 @@ public sealed partial class MainWindow
             var icon = new FontIcon
             {
                 Glyph = glyph, FontSize = 11.5,
-                Foreground = new SolidColorBrush(tint), VerticalAlignment = VerticalAlignment.Center
+                Foreground = GitXPalette.GetBrush(tint), VerticalAlignment = VerticalAlignment.Center
             };
             var headRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
             headRow.Children.Add(chevron);
@@ -63,20 +65,30 @@ public sealed partial class MainWindow
                 Margin = new Thickness(4, 2, 0, 4),
                 Visibility = collapsed ? Visibility.Collapsed : Visibility.Visible
             };
-            populate(itemsPanel);
+            if (!collapsed) populate(itemsPanel);
 
             var toggleBtn = new Button
             {
                 Content = headRow, HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Left,
                 Padding = new Thickness(4, 4, 4, 4), CornerRadius = new CornerRadius(7),
-                Background = new SolidColorBrush(Colors.Transparent), BorderThickness = new Thickness(0)
+                Background = GitXPalette.TransparentBrush, BorderThickness = new Thickness(0)
             };
             toggleBtn.Click += (_, _) =>
             {
                 if (!collapsedBranchSections.Add(key)) collapsedBranchSections.Remove(key);
                 bool nowCollapsed = collapsedBranchSections.Contains(key);
-                itemsPanel.Visibility = nowCollapsed ? Visibility.Collapsed : Visibility.Visible;
+                if (nowCollapsed)
+                {
+                    itemsPanel.Visibility = Visibility.Collapsed;
+                    itemsPanel.Children.Clear();
+                    ScheduleMemoryTrim();
+                }
+                else
+                {
+                    if (itemsPanel.Children.Count == 0) populate(itemsPanel);
+                    itemsPanel.Visibility = Visibility.Visible;
+                }
                 chevron.Glyph = nowCollapsed ? "\uE76C" : "\uE70D";
             };
 
@@ -100,14 +112,14 @@ public sealed partial class MainWindow
             BranchDrawerHost.Children.Add(itemsPanel);
         }
 
-        Button DrawerItem(string text, bool active, Func<Task> action, Color? dot = null, MenuFlyout? contextMenu = null)
+        Button DrawerItem(string text, bool active, Func<Task> action, Color? dot = null, Action<MenuFlyout>? buildMenu = null)
         {
             var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7 };
             if (dot != null)
                 row.Children.Add(new Border
                 {
                     Width = 7, Height = 7, CornerRadius = new CornerRadius(4),
-                    Background = new SolidColorBrush(dot.Value), VerticalAlignment = VerticalAlignment.Center
+                    Background = GitXPalette.GetBrush(dot.Value), VerticalAlignment = VerticalAlignment.Center
                 });
             row.Children.Add(new TextBlock
             {
@@ -122,8 +134,8 @@ public sealed partial class MainWindow
                 HorizontalContentAlignment = HorizontalAlignment.Left,
                 Padding = new Thickness(8, 4, 8, 4), CornerRadius = new CornerRadius(7),
                 BorderThickness = new Thickness(0),
-                Background = active ? GitXPalette.ChangeSoftBrush('A', dark) : new SolidColorBrush(Colors.Transparent),
-                ContextFlyout = contextMenu
+                Background = active ? GitXPalette.ChangeSoftBrush('A', dark) : GitXPalette.TransparentBrush,
+                ContextFlyout = buildMenu != null ? LazyMenu(buildMenu) : null
             };
             btn.Click += async (_, _) => await Execute(action);
             return btn;
@@ -135,23 +147,24 @@ public sealed partial class MainWindow
             {
                 bool current = snapshot?.Branch == b;
                 var name = b;
-                var m = new MenuFlyout();
-                if (!current)
-                {
-                    Entry(m, T("切换到此分支", "Switch to branch"), () => RunGit(() => repo.Action("switch", name)));
-                    Entry(m, T("合并到当前分支", "Merge into current"), () => RunGit(() => repo.Action("merge", name)));
-                }
-                Entry(m, T("与当前分支对比", "Compare with current"), () =>
-                    ShowCompareResult(new CompareEndpoint("branch", snapshot?.Branch ?? "HEAD", snapshot?.Branch ?? "HEAD"),
-                        new CompareEndpoint("branch", name, name), true));
-                if (!current)
-                {
-                    m.Items.Add(new MenuFlyoutSeparator());
-                    Entry(m, T("删除已合并分支", "Delete merged branch"), () => RunGit(() => repo.Action("delete", name)));
-                }
                 panel.Children.Add(DrawerItem(name, current, () =>
-                    current ? Task.CompletedTask : RunGit(() => repo.Action("switch", name)),
-                    current ? GitXPalette.ChangeColor('A', dark) : null, m));
+                    current ? Task.CompletedTask : RunGit(() => currentRepo.Action("switch", name)),
+                    current ? GitXPalette.ChangeColor('A', dark) : null, m =>
+                    {
+                        if (!current)
+                        {
+                            Entry(m, T("切换到此分支", "Switch to branch"), () => RunGit(() => currentRepo.Action("switch", name)));
+                            Entry(m, T("合并到当前分支", "Merge into current"), () => RunGit(() => currentRepo.Action("merge", name)));
+                        }
+                        Entry(m, T("与当前分支对比", "Compare with current"), () =>
+                            ShowCompareResult(new CompareEndpoint("branch", snapshot?.Branch ?? "HEAD", snapshot?.Branch ?? "HEAD"),
+                                new CompareEndpoint("branch", name, name), true));
+                        if (!current)
+                        {
+                            m.Items.Add(new MenuFlyoutSeparator());
+                            Entry(m, T("删除已合并分支", "Delete merged branch"), () => RunGit(() => currentRepo.Action("delete", name)));
+                        }
+                    }));
             }
         }, () => CreateRef(T("新建分支", "New branch"), "create"));
 
@@ -159,26 +172,27 @@ public sealed partial class MainWindow
         {
             foreach (var t in trees)
             {
-                bool current = string.Equals(t.Path, repo.Root, StringComparison.OrdinalIgnoreCase);
+                bool current = string.Equals(t.Path, currentRepo.Root, StringComparison.OrdinalIgnoreCase);
                 var label = (t.Locked ? "🔒 " : "") + t.Branch;
                 var tree = t;
-                var m = new MenuFlyout();
-                if (!current) Entry(m, T("打开工作树", "Open worktree"), () => Switch(tree.Path));
-                Entry(m, T("在资源管理器中打开", "Show in Explorer"), () => { OpenInExplorer(tree.Path, false); return Task.CompletedTask; });
-                AddExternalAppMenuItems(m, tree.Path);
-                if (!tree.Main)
-                {
-                    Entry(m, tree.Locked ? T("解锁工作树", "Unlock") : T("锁定工作树", "Lock"),
-                        () => RunGit(() => repo.ManageTree(tree, tree.Locked ? "unlock" : "lock")));
-                    m.Items.Add(new MenuFlyoutSeparator());
-                    Entry(m, T("移除工作树", "Remove"), async () =>
-                    {
-                        if (await Ask(T("确认移除整个工作树目录？", "Remove the worktree directory?"), Note(tree.Path)))
-                            await RunGit(() => repo.ManageTree(tree, "remove"));
-                    });
-                }
                 panel.Children.Add(DrawerItem(label, current, () => Switch(tree.Path),
-                    GitXPalette.AccentBrush(dark).Color, m));
+                    GitXPalette.AccentBrush(dark).Color, m =>
+                    {
+                        if (!current) Entry(m, T("打开工作树", "Open worktree"), () => Switch(tree.Path));
+                        Entry(m, T("在资源管理器中打开", "Show in Explorer"), () => { OpenInExplorer(tree.Path, false); return Task.CompletedTask; });
+                        AddExternalAppMenuItems(m, tree.Path);
+                        if (!tree.Main)
+                        {
+                            Entry(m, tree.Locked ? T("解锁工作树", "Unlock") : T("锁定工作树", "Lock"),
+                                () => RunGit(() => currentRepo.ManageTree(tree, tree.Locked ? "unlock" : "lock")));
+                            m.Items.Add(new MenuFlyoutSeparator());
+                            Entry(m, T("移除工作树", "Remove"), async () =>
+                            {
+                                if (await Ask(T("确认移除整个工作树目录？", "Remove the worktree directory?"), Note(tree.Path)))
+                                    await RunGit(() => currentRepo.ManageTree(tree, "remove"));
+                            });
+                        }
+                    }));
             }
         }, NewTree);
 
@@ -196,12 +210,13 @@ public sealed partial class MainWindow
             foreach (var s in stashes.Take(200))
             {
                 var stash = s;
-                var m = new MenuFlyout();
-                Entry(m, T("应用贮藏 (Apply)", "Apply"), () => RunGit(() => repo.Action("apply", stash)));
-                Entry(m, T("弹出贮藏 (Pop)", "Pop"), () => RunGit(() => repo.Action("pop", stash)));
-                m.Items.Add(new MenuFlyoutSeparator());
-                Entry(m, T("丢弃贮藏 (Drop)", "Drop"), () => RunGit(() => repo.Action("drop", stash)));
-                panel.Children.Add(DrawerItem(stash, false, () => RunGit(() => repo.Action("apply", stash)), null, m));
+                panel.Children.Add(DrawerItem(stash, false, () => RunGit(() => currentRepo.Action("apply", stash)), null, m =>
+                {
+                    Entry(m, T("应用贮藏 (Apply)", "Apply"), () => RunGit(() => currentRepo.Action("apply", stash)));
+                    Entry(m, T("弹出贮藏 (Pop)", "Pop"), () => RunGit(() => currentRepo.Action("pop", stash)));
+                    m.Items.Add(new MenuFlyoutSeparator());
+                    Entry(m, T("丢弃贮藏 (Drop)", "Drop"), () => RunGit(() => currentRepo.Action("drop", stash)));
+                }));
             }
         }, () => CreateRef(T("贮藏全部（含未跟踪）", "Stash all including untracked"), "stash"));
 
@@ -210,12 +225,13 @@ public sealed partial class MainWindow
             foreach (var r in remotes.Take(200))
             {
                 var remoteRef = r;
-                var m = new MenuFlyout();
-                Entry(m, T("检出并跟踪", "Track branch"), () => RunGit(() => repo.Action("track", remoteRef)));
-                Entry(m, T("与当前分支对比", "Compare with current"), () =>
-                    ShowCompareResult(new CompareEndpoint("branch", snapshot?.Branch ?? "HEAD", snapshot?.Branch ?? "HEAD"),
-                        new CompareEndpoint("remote", remoteRef, remoteRef), true));
-                panel.Children.Add(DrawerItem(remoteRef, false, () => RunGit(() => repo.Action("track", remoteRef)), null, m));
+                panel.Children.Add(DrawerItem(remoteRef, false, () => RunGit(() => currentRepo.Action("track", remoteRef)), null, m =>
+                {
+                    Entry(m, T("检出并跟踪", "Track branch"), () => RunGit(() => currentRepo.Action("track", remoteRef)));
+                    Entry(m, T("与当前分支对比", "Compare with current"), () =>
+                        ShowCompareResult(new CompareEndpoint("branch", snapshot?.Branch ?? "HEAD", snapshot?.Branch ?? "HEAD"),
+                            new CompareEndpoint("remote", remoteRef, remoteRef), true));
+                }));
             }
         });
 
@@ -233,14 +249,15 @@ public sealed partial class MainWindow
             foreach (var tag in tags.Take(200))
             {
                 var tagName = tag;
-                var m = new MenuFlyout();
-                Entry(m, T("推送至 origin", "Push to origin"), () => RunGit(() => repo.Action("publish", tagName)));
-                Entry(m, T("与当前工作区对比", "Compare vs working tree"), () =>
-                    ShowCompareResult(new CompareEndpoint("tag", tagName, tagName),
-                        CompareEndpoint.WorkingTree(T("当前工作区", "Working tree")), false));
-                m.Items.Add(new MenuFlyoutSeparator());
-                Entry(m, T("删除本地标签", "Delete local tag"), () => RunGit(() => repo.Action("untag", tagName)));
-                panel.Children.Add(DrawerItem(tagName, false, () => OpenComparePicker(), null, m));
+                panel.Children.Add(DrawerItem(tagName, false, () => OpenComparePicker(), null, m =>
+                {
+                    Entry(m, T("推送至 origin", "Push to origin"), () => RunGit(() => currentRepo.Action("publish", tagName)));
+                    Entry(m, T("与当前工作区对比", "Compare vs working tree"), () =>
+                        ShowCompareResult(new CompareEndpoint("tag", tagName, tagName),
+                            CompareEndpoint.WorkingTree(T("当前工作区", "Working tree")), false));
+                    m.Items.Add(new MenuFlyoutSeparator());
+                    Entry(m, T("删除本地标签", "Delete local tag"), () => RunGit(() => currentRepo.Action("untag", tagName)));
+                }));
             }
         }, () => CreateRef(T("新建标签", "New tag"), "tag"));
     }
@@ -270,7 +287,7 @@ public sealed partial class MainWindow
             {
                 Content = label, CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 5, 12, 5),
                 FontSize = 12, BorderThickness = new Thickness(0),
-                Background = active ? GitXPalette.CardBrush(dark) : new SolidColorBrush(Colors.Transparent),
+                Background = active ? GitXPalette.CardBrush(dark) : GitXPalette.TransparentBrush,
                 Foreground = active ? GitXPalette.TextPrimary(dark) : GitXPalette.TextSecondary(dark)
             };
             b.Click += async (_, _) => { branchSubTab = key; await Execute(RenderBranchesView); };
@@ -337,7 +354,7 @@ public sealed partial class MainWindow
                 var b = new Button
                 {
                     Content = lbl, CornerRadius = new CornerRadius(7), Padding = new Thickness(10, 4, 10, 4), FontSize = 11.5,
-                    Foreground = danger ? new SolidColorBrush(Color.FromArgb(255, 0xEF, 0x44, 0x44)) : GitXPalette.TextPrimary(dark),
+                    Foreground = danger ? GitXPalette.GetBrush(Color.FromArgb(255, 0xEF, 0x44, 0x44)) : GitXPalette.TextPrimary(dark),
                     Background = danger ? GitXPalette.ChangeSoftBrush('U', dark) : GitXPalette.PillBrush(dark),
                     BorderThickness = new Thickness(0)
                 };

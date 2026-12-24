@@ -183,7 +183,7 @@ public sealed partial class MainWindow
         leftRow.Children.Add(new Border
         {
             Width = 7, Height = 7, CornerRadius = new CornerRadius(4),
-            Background = new SolidColorBrush(tint), VerticalAlignment = VerticalAlignment.Center
+            Background = GitXPalette.GetBrush(tint), VerticalAlignment = VerticalAlignment.Center
         });
         leftRow.Children.Add(new TextBlock
         {
@@ -200,7 +200,7 @@ public sealed partial class MainWindow
             Content = leftRow, HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Left,
             Padding = new Thickness(4, 3, 4, 3), CornerRadius = new CornerRadius(7),
-            Background = new SolidColorBrush(Colors.Transparent), BorderThickness = new Thickness(0)
+            Background = GitXPalette.TransparentBrush, BorderThickness = new Thickness(0)
         };
 
         var itemsHost = new StackPanel
@@ -210,11 +210,41 @@ public sealed partial class MainWindow
             Visibility = collapsed ? Visibility.Collapsed : Visibility.Visible
         };
 
+        void PopulateItems()
+        {
+            if (items.Length == 0)
+            {
+                itemsHost.Children.Add(new TextBlock
+                {
+                    Text = isStagingMode
+                        ? T("暂无文件", "No files")
+                        : T("暂无未提交改动（可在右侧菜单新建或移动分组）", "No changes in this list"),
+                    FontSize = 11, Foreground = GitXPalette.TextSecondary(dark),
+                    Margin = new Thickness(18, 4, 8, 4), TextWrapping = TextWrapping.Wrap
+                });
+            }
+            else
+            {
+                foreach (var c in items)
+                    itemsHost.Children.Add(BuildChangeRow(c));
+            }
+        }
+        if (!collapsed) PopulateItems();
+
         toggleBtn.Click += (_, _) =>
         {
             if (!ActiveProject.CollapsedLists.Add(key)) ActiveProject.CollapsedLists.Remove(key);
             bool nowCollapsed = ActiveProject.CollapsedLists.Contains(key);
-            itemsHost.Visibility = nowCollapsed ? Visibility.Collapsed : Visibility.Visible;
+            if (nowCollapsed)
+            {
+                itemsHost.Visibility = Visibility.Collapsed;
+                itemsHost.Children.Clear();
+            }
+            else
+            {
+                if (itemsHost.Children.Count == 0) PopulateItems();
+                itemsHost.Visibility = Visibility.Visible;
+            }
             chevron.Glyph = nowCollapsed ? "\uE76C" : "\uE70D";
             Save();
         };
@@ -237,13 +267,12 @@ public sealed partial class MainWindow
 
         if (!isStagingMode)
         {
-            var menu = new MenuFlyout();
-            menu.Opening += (_, _) => BuildChangelistGroupMenu(menu, key, items, isCustomList, isProtected);
+            var menu = LazyMenu(m => BuildChangelistGroupMenu(m, key, items, isCustomList, isProtected));
             var moreBtn = new Button
             {
                 Content = new FontIcon { Glyph = "\uE712", FontSize = 11 },
                 Padding = new Thickness(6, 3, 6, 3), CornerRadius = new CornerRadius(6),
-                Background = new SolidColorBrush(Colors.Transparent), BorderThickness = new Thickness(0),
+                Background = GitXPalette.TransparentBrush, BorderThickness = new Thickness(0),
                 VerticalAlignment = VerticalAlignment.Center,
                 Flyout = menu
             };
@@ -253,24 +282,6 @@ public sealed partial class MainWindow
         }
 
         stack.Children.Add(headerGrid);
-
-        if (items.Length == 0)
-        {
-            itemsHost.Children.Add(new TextBlock
-            {
-                Text = isStagingMode
-                    ? T("暂无文件", "No files")
-                    : T("暂无未提交改动（可在右侧菜单新建或移动分组）", "No changes in this list"),
-                FontSize = 11, Foreground = GitXPalette.TextSecondary(dark),
-                Margin = new Thickness(18, 4, 8, 4), TextWrapping = TextWrapping.Wrap
-            });
-        }
-        else
-        {
-            foreach (var c in items)
-                itemsHost.Children.Add(BuildChangeRow(c));
-        }
-
         stack.Children.Add(itemsHost);
 
         return new Border
@@ -302,7 +313,7 @@ public sealed partial class MainWindow
             VerticalAlignment = VerticalAlignment.Center,
             Child = new TextBlock
             {
-                Text = c.Code.ToString(), FontFamily = new FontFamily("Consolas"),
+                Text = c.Code.ToString(), FontFamily = GitXPalette.MonoFont,
                 FontSize = 10.5, FontWeight = Microsoft.UI.Text.FontWeights.Bold,
                 Foreground = GitXPalette.ChangeBrush(c.Code, dark),
                 HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
@@ -346,7 +357,7 @@ public sealed partial class MainWindow
             Padding = new Thickness(6, 5, 6, 5), CornerRadius = new CornerRadius(7),
             BorderThickness = new Thickness(active ? 1 : 0),
             BorderBrush = active ? GitXPalette.AccentBrush(dark) : null,
-            Background = active ? GitXPalette.AccentSoftBrush(dark) : new SolidColorBrush(Colors.Transparent)
+            Background = active ? GitXPalette.AccentSoftBrush(dark) : GitXPalette.TransparentBrush
         };
         ToolTipService.SetToolTip(btn, c.Label);
         btn.Click += (_, _) =>
@@ -356,14 +367,12 @@ public sealed partial class MainWindow
             ShowSelection();
         };
 
-        var fileMenu = new MenuFlyout();
-        fileMenu.Opening += (_, _) =>
+        btn.ContextFlyout = LazyMenu(fileMenu =>
         {
             selectedChange = c;
             ShowSelection();
             BuildFileContextMenu(fileMenu, c);
-        };
-        btn.ContextFlyout = fileMenu;
+        });
         return btn;
     }
 

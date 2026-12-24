@@ -176,7 +176,7 @@ public sealed partial class MainWindow
                 Content = headerGrid, HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Stretch,
                 Padding = new Thickness(6, 5, 6, 5), CornerRadius = new CornerRadius(8),
-                Background = new SolidColorBrush(Colors.Transparent), BorderThickness = new Thickness(0),
+                Background = GitXPalette.TransparentBrush, BorderThickness = new Thickness(0),
                 Margin = new Thickness(0, 4, 0, 0)
             };
             headerBtn.Click += (_, _) =>
@@ -187,29 +187,30 @@ public sealed partial class MainWindow
             };
             if (isUserGroup)
             {
-                var gMenu = new MenuFlyout();
-                Entry(gMenu, T("打开仓库到此分组…", "Add repository to group…"), async () =>
+                headerBtn.ContextFlyout = LazyMenu(gMenu =>
                 {
-                    if (await Folder() is string f)
+                    Entry(gMenu, T("打开仓库到此分组…", "Add repository to group…"), async () =>
                     {
-                        var proj = State.Remember(f);
-                        proj.Group = key;
+                        if (await Folder() is string f)
+                        {
+                            var proj = State.Remember(f);
+                            proj.Group = key;
+                            Save();
+                            await Switch(f);
+                        }
+                    });
+                    Entry(gMenu, T("重命名分组…", "Rename group…"), () => RenameGroupDialog(key));
+                    gMenu.Items.Add(new MenuFlyoutSeparator());
+                    Entry(gMenu, T("删除分组", "Delete group"), async () =>
+                    {
+                        if (!await Ask(T("删除分组？", "Delete group?"),
+                            Note(T($"删除「{key}」后，组内仓库会回到未分组，不会删除本地文件。", $"Removing '{key}' moves its repositories to Ungrouped.")))) return;
+                        State.DeleteGroup(key);
                         Save();
-                        await Switch(f);
-                    }
+                        RenderSidebar();
+                        if (topMode == "dashboard") RenderDashboard();
+                    });
                 });
-                Entry(gMenu, T("重命名分组…", "Rename group…"), () => RenameGroupDialog(key));
-                gMenu.Items.Add(new MenuFlyoutSeparator());
-                Entry(gMenu, T("删除分组", "Delete group"), async () =>
-                {
-                    if (!await Ask(T("删除分组？", "Delete group?"),
-                        Note(T($"删除「{key}」后，组内仓库会回到未分组，不会删除本地文件。", $"Removing '{key}' moves its repositories to Ungrouped.")))) return;
-                    State.DeleteGroup(key);
-                    Save();
-                    RenderSidebar();
-                    if (topMode == "dashboard") RenderDashboard();
-                });
-                headerBtn.ContextFlyout = gMenu;
             }
             SidebarGroups.Children.Add(headerBtn);
             if (collapsed) return;
@@ -250,7 +251,7 @@ public sealed partial class MainWindow
                         : Color.FromArgb(255, 0xF0, 0x6A, 0x4E);
                     var badge = new Border
                     {
-                        Background = new SolidColorBrush(badgeBg),
+                        Background = GitXPalette.GetBrush(badgeBg),
                         CornerRadius = new CornerRadius(9),
                         MinWidth = 18, Height = 18,
                         Padding = new Thickness(5, 0, 5, 0),
@@ -259,7 +260,7 @@ public sealed partial class MainWindow
                         {
                             Text = badgeCount.ToString(), FontSize = 10,
                             FontWeight = Microsoft.UI.Text.FontWeights.Bold,
-                            Foreground = new SolidColorBrush(Colors.White),
+                            Foreground = GitXPalette.WhiteBrush,
                             HorizontalAlignment = HorizontalAlignment.Center,
                             VerticalAlignment = VerticalAlignment.Center
                         }
@@ -276,13 +277,11 @@ public sealed partial class MainWindow
                     CornerRadius = new CornerRadius(9),
                     BorderThickness = new Thickness(active ? 1 : 0),
                     BorderBrush = active ? GitXPalette.BorderBrush(dark) : null,
-                    Background = active ? GitXPalette.CardBrush(dark) : new SolidColorBrush(Colors.Transparent)
+                    Background = active ? GitXPalette.CardBrush(dark) : GitXPalette.TransparentBrush
                 };
                 ToolTipService.SetToolTip(btn, p.Root);
                 btn.Click += async (_, _) => await Execute(() => Switch(p.Root));
-                var menu = new MenuFlyout();
-                AddProjectMenuItems(menu, p);
-                btn.ContextFlyout = menu;
+                btn.ContextFlyout = LazyMenu(menu => AddProjectMenuItems(menu, p));
                 SidebarGroups.Children.Add(btn);
             }
         }
@@ -338,24 +337,24 @@ public sealed partial class MainWindow
         {
             Text = T("今天", "Today"), FontSize = 23,
             FontWeight = Microsoft.UI.Text.FontWeights.Bold,
-            Foreground = new SolidColorBrush(Colors.White), VerticalAlignment = VerticalAlignment.Center
+            Foreground = GitXPalette.WhiteBrush, VerticalAlignment = VerticalAlignment.Center
         });
         titleLine.Children.Add(new Border
         {
-            Background = new SolidColorBrush(Color.FromArgb(46, 255, 255, 255)),
+            Background = GitXPalette.GetBrush(Color.FromArgb(46, 255, 255, 255)),
             CornerRadius = new CornerRadius(10), Padding = new Thickness(10, 3, 10, 3),
             VerticalAlignment = VerticalAlignment.Center,
             Child = new TextBlock
             {
                 Text = DateTime.Now.ToString("yyyy-MM-dd  dddd"),
-                FontSize = 11.5, Foreground = new SolidColorBrush(Colors.White)
+                FontSize = 11.5, Foreground = GitXPalette.WhiteBrush
             }
         });
         titleBlock.Children.Add(titleLine);
         titleBlock.Children.Add(new TextBlock
         {
             Text = T("统一掌控全部本地仓库状态、批量同步与年度提交脉络", "Manage local repositories, batch sync, and yearly commit activity"),
-            FontSize = 12.5, Foreground = new SolidColorBrush(Color.FromArgb(228, 255, 255, 255))
+            FontSize = 12.5, Foreground = GitXPalette.GetBrush(Color.FromArgb(228, 255, 255, 255))
         });
         topRow.Children.Add(titleBlock);
 
@@ -367,9 +366,9 @@ public sealed partial class MainWindow
                 Content = text, CornerRadius = new CornerRadius(16),
                 Padding = new Thickness(13, 6, 13, 6), FontSize = 12,
                 FontWeight = solidWhite ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal,
-                Foreground = new SolidColorBrush(solidWhite ? Color.FromArgb(255, 0xD9, 0x6B, 0x27) : Colors.White),
-                Background = new SolidColorBrush(solidWhite ? Colors.White : Color.FromArgb(44, 255, 255, 255)),
-                BorderBrush = new SolidColorBrush(solidWhite ? Colors.White : Color.FromArgb(80, 255, 255, 255)),
+                Foreground = solidWhite ? GitXPalette.GetBrush(Color.FromArgb(255, 0xD9, 0x6B, 0x27)) : GitXPalette.WhiteBrush,
+                Background = solidWhite ? GitXPalette.WhiteBrush : GitXPalette.GetBrush(Color.FromArgb(44, 255, 255, 255)),
+                BorderBrush = solidWhite ? GitXPalette.WhiteBrush : GitXPalette.GetBrush(Color.FromArgb(80, 255, 255, 255)),
                 BorderThickness = new Thickness(1)
             };
             b.Click += async (_, _) => await Execute(action);
@@ -407,16 +406,16 @@ public sealed partial class MainWindow
         {
             var box = new Border
             {
-                Background = new SolidColorBrush(Color.FromArgb(40, 255, 255, 255)),
-                BorderBrush = new SolidColorBrush(Color.FromArgb(52, 255, 255, 255)),
+                Background = GitXPalette.GetBrush(Color.FromArgb(40, 255, 255, 255)),
+                BorderBrush = GitXPalette.GetBrush(Color.FromArgb(52, 255, 255, 255)),
                 BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12),
                 Padding = new Thickness(14, 10, 14, 10)
             };
             var st = new StackPanel { Spacing = 2 };
-            st.Children.Add(new TextBlock { Text = label, FontSize = 11.5, Foreground = new SolidColorBrush(Color.FromArgb(228, 255, 255, 255)) });
+            st.Children.Add(new TextBlock { Text = label, FontSize = 11.5, Foreground = GitXPalette.GetBrush(Color.FromArgb(228, 255, 255, 255)) });
             var valRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-            valRow.Children.Add(new TextBlock { Text = value, FontSize = 24, FontWeight = Microsoft.UI.Text.FontWeights.Bold, Foreground = new SolidColorBrush(Colors.White) });
-            valRow.Children.Add(new TextBlock { Text = hint, FontSize = 11, Foreground = new SolidColorBrush(Color.FromArgb(215, 255, 255, 255)), VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 4) });
+            valRow.Children.Add(new TextBlock { Text = value, FontSize = 24, FontWeight = Microsoft.UI.Text.FontWeights.Bold, Foreground = GitXPalette.WhiteBrush });
+            valRow.Children.Add(new TextBlock { Text = hint, FontSize = 11, Foreground = GitXPalette.GetBrush(Color.FromArgb(215, 255, 255, 255)), VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 4) });
             st.Children.Add(valRow);
             box.Child = st;
             Grid.SetColumn(box, col);
@@ -547,7 +546,7 @@ public sealed partial class MainWindow
                 Content = label, CornerRadius = new CornerRadius(11), Padding = new Thickness(11, 4, 11, 4),
                 FontSize = 11.5, BorderThickness = new Thickness(0),
                 FontWeight = active ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal,
-                Background = active ? GitXPalette.CardBrush(dark) : new SolidColorBrush(Colors.Transparent),
+                Background = active ? GitXPalette.CardBrush(dark) : GitXPalette.TransparentBrush,
                 Foreground = active ? GitXPalette.TextPrimary(dark) : GitXPalette.TextSecondary(dark)
             };
             b.Click += (_, _) => { dashboardFilter = key; RenderDashboard(); };
@@ -700,9 +699,7 @@ public sealed partial class MainWindow
                 Padding = new Thickness(14, 12, 14, 12)
             };
             cardBtn.Click += async (_, _) => await Execute(() => Switch(p.Root));
-            var menu = new MenuFlyout();
-            AddProjectMenuItems(menu, p);
-            cardBtn.ContextFlyout = menu;
+            cardBtn.ContextFlyout = LazyMenu(menu => AddProjectMenuItems(menu, p));
             Grid.SetRow(cardBtn, i / columns);
             Grid.SetColumn(cardBtn, i % columns);
             grid.Children.Add(cardBtn);

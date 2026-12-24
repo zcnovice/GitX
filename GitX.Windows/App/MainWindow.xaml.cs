@@ -31,6 +31,9 @@ public sealed partial class MainWindow : Window
     private string changesViewMode = "changelists"; // "changelists" | "staging"
     private string branchSubTab = "local"; // "local" | "stash" | "tag" | "worktree" | "remote"
     private Change? selectedChange;
+    private string? selectedCommitHash;
+    private readonly DispatcherTimer memoryTrimTimer = new() { Interval = TimeSpan.FromMilliseconds(1500) };
+    private long lastMemoryTrimTick;
     private bool showingHistory => topMode == "workspace" && workspaceTab == "history";
     private bool IsDark => Shell.RequestedTheme == ElementTheme.Dark
         || (Shell.RequestedTheme == ElementTheme.Default && Application.Current.RequestedTheme == ApplicationTheme.Dark);
@@ -62,12 +65,52 @@ public sealed partial class MainWindow : Window
         }
         catch { }
         InitializeWorkspace();
+        memoryTrimTimer.Tick += (_, _) =>
+        {
+            memoryTrimTimer.Stop();
+            long now = Environment.TickCount64;
+            if (now - lastMemoryTrimTick < 10_000) return;
+            lastMemoryTrimTick = now;
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Optimized, blocking: false, compacting: true);
+        };
         AttachContextMenus();
         ApplyTitleBarColors();
         Localize();
         SetTopMode("dashboard");
         _ = RefreshDashboardDataAsync();
-        Closed += (_, _) => { lifetime.Cancel(); preview?.Cancel(); commitPreview?.Cancel(); StopWatching(); SaveDraft(); Save(); };
+        Closed += (_, _) => { lifetime.Cancel(); memoryTrimTimer.Stop(); preview?.Cancel(); commitPreview?.Cancel(); StopWatching(); SaveDraft(); Save(); };
+    }
+
+    private void ScheduleMemoryTrim()
+    {
+        if (lifetime.IsCancellationRequested) return;
+        memoryTrimTimer.Stop();
+        memoryTrimTimer.Start();
+    }
+
+    private void ClearChangesVisuals()
+    {
+        preview?.Cancel();
+        preview = null;
+        ChangesListHost.Children.Clear();
+        Lines.ItemsSource = null;
+    }
+
+    private void ClearHistoryVisuals()
+    {
+        commitPreview?.Cancel();
+        commitPreview = null;
+        History.ItemsSource = null;
+        CommitFilesList.Items.Clear();
+        CommitDiffLines.ItemsSource = null;
+    }
+
+    private void ClearWorkspaceVisuals()
+    {
+        ClearChangesVisuals();
+        ClearHistoryVisuals();
+        BranchesHost.Children.Clear();
+        RepoStatsHost.Children.Clear();
     }
 
     private void ApplyTitleBarColors()
@@ -155,27 +198,41 @@ public sealed partial class MainWindow : Window
         else if (topMode == "stats") _ = LoadStatsInto(StatsHost, true);
     }
 
-    private void SetTopMode(string mode)
+    private void SetTopMode(string mode, bool refresh = true)
     {
+        bool changed = topMode != mode;
         topMode = mode;
         DashboardView.Visibility = mode == "dashboard" ? Visibility.Visible : Visibility.Collapsed;
         StatsView.Visibility = mode == "stats" ? Visibility.Visible : Visibility.Collapsed;
         Workspace.Visibility = mode == "workspace" ? Visibility.Visible : Visibility.Collapsed;
+        if (mode != "dashboard") DashboardHost.Children.Clear();
+        if (mode != "stats") StatsHost.Children.Clear();
+        if (mode != "workspace") ClearWorkspaceVisuals();
         UpdateNavButtonStyles();
+        if (changed) ScheduleMemoryTrim();
+        if (!refresh) return;
         if (mode == "dashboard") RenderDashboard();
         else if (mode == "stats") _ = Execute(() => LoadStatsInto(StatsHost, true));
         else if (mode == "workspace" && repo != null) SetWorkspaceTab(workspaceTab);
     }
 
-    private void SetWorkspaceTab(string tab)
+    private void SetWorkspaceTab(string tab, bool refresh = true)
     {
+        bool changed = workspaceTab != tab;
+        if (workspaceTab == "history" && tab != "history" && History.SelectedItem is LogItem current)
+            selectedCommitHash = current.Value.Hash;
         workspaceTab = tab;
         ChangesPane.Visibility = tab == "changes" ? Visibility.Visible : Visibility.Collapsed;
         HistoryPane.Visibility = tab == "history" ? Visibility.Visible : Visibility.Collapsed;
         BranchesPane.Visibility = tab == "branches" ? Visibility.Visible : Visibility.Collapsed;
         RepoStatsPane.Visibility = tab == "stats" ? Visibility.Visible : Visibility.Collapsed;
+        if (tab != "changes") ClearChangesVisuals();
+        if (tab != "history") ClearHistoryVisuals();
+        if (tab != "branches") BranchesHost.Children.Clear();
+        if (tab != "stats") RepoStatsHost.Children.Clear();
         UpdateNavButtonStyles();
-        if (repo == null) return;
+        if (changed) ScheduleMemoryTrim();
+        if (!refresh || repo == null) return;
         if (tab == "branches") _ = Execute(RenderBranchesView);
         else if (tab == "stats") _ = Execute(() => LoadStatsInto(RepoStatsHost, false));
         else Populate();
@@ -190,28 +247,28 @@ public sealed partial class MainWindow : Window
             {
                 btn.Background = primaryPill ? GitXPalette.AccentBrush(dark) : GitXPalette.CardBrush(dark);
                 btn.Foreground = primaryPill
-                    ? new SolidColorBrush(Colors.White)
+                    ? GitXPalette.WhiteBrush
                     : GitXPalette.TextPrimary(dark);
             }
             else
             {
-                btn.Background = new SolidColorBrush(Colors.Transparent);
+                btn.Background = GitXPalette.TransparentBrush;
                 btn.Foreground = GitXPalette.TextSecondary(dark);
             }
         }
 
         var overviewActive = topMode == "dashboard";
         GlobalOverviewBtn.Background = overviewActive ? GitXPalette.AccentBrush(dark) : GitXPalette.PillBrush(dark);
-        GlobalOverviewBtn.Foreground = overviewActive ? new SolidColorBrush(Colors.White) : GitXPalette.TextPrimary(dark);
+        GlobalOverviewBtn.Foreground = overviewActive ? GitXPalette.WhiteBrush : GitXPalette.TextPrimary(dark);
         GlobalOverviewBtn.BorderBrush = overviewActive ? GitXPalette.AccentBrush(dark) : GitXPalette.BorderBrush(dark);
         OverviewCountPill.Background = overviewActive
-            ? new SolidColorBrush(Color.FromArgb(64, 255, 255, 255))
-            : new SolidColorBrush(dark ? Color.FromArgb(40, 255, 255, 255) : Color.FromArgb(20, 0, 0, 0));
-        OverviewCountText.Foreground = overviewActive ? new SolidColorBrush(Colors.White) : GitXPalette.TextSecondary(dark);
+            ? GitXPalette.GetBrush(Color.FromArgb(64, 255, 255, 255))
+            : GitXPalette.GetBrush(dark ? Color.FromArgb(40, 255, 255, 255) : Color.FromArgb(20, 0, 0, 0));
+        OverviewCountText.Foreground = overviewActive ? GitXPalette.WhiteBrush : GitXPalette.TextSecondary(dark);
 
         var statsActive = topMode == "stats";
         GlobalStatsBtn.Background = statsActive ? GitXPalette.ChangeBrush('A', dark) : GitXPalette.PillBrush(dark);
-        GlobalStatsBtn.Foreground = statsActive ? new SolidColorBrush(Colors.White) : GitXPalette.TextPrimary(dark);
+        GlobalStatsBtn.Foreground = statsActive ? GitXPalette.WhiteBrush : GitXPalette.TextPrimary(dark);
         GlobalStatsBtn.BorderBrush = statsActive ? GitXPalette.ChangeBrush('A', dark) : GitXPalette.BorderBrush(dark);
 
         StyleSeg(TabChangesBtn, topMode == "workspace" && workspaceTab == "changes");
@@ -260,6 +317,15 @@ public sealed partial class MainWindow : Window
         BranchDrawerColumn.Width = new GridLength(branchDrawerVisible ? 228 : 0);
         BranchDrawer.Visibility = branchDrawerVisible ? Visibility.Visible : Visibility.Collapsed;
         UpdateNavButtonStyles();
+        if (!branchDrawerVisible)
+        {
+            BranchDrawerHost.Children.Clear();
+            ScheduleMemoryTrim();
+        }
+        else if (repo != null)
+        {
+            _ = RenderBranchDrawer();
+        }
     }
 
     private void GlobalOverviewClicked(object sender, RoutedEventArgs args) => SetTopMode("dashboard");
@@ -281,16 +347,25 @@ public sealed partial class MainWindow : Window
         ApplyTitleBarColors();
         UpdateNavButtonStyles();
         RenderSidebar();
-        if (repo != null)
+        if (topMode == "workspace" && repo != null)
         {
             DrawTabs();
-            Populate();
-            _ = RenderBranchDrawer();
+            if (branchDrawerVisible) _ = RenderBranchDrawer();
+            else BranchDrawerHost.Children.Clear();
             if (workspaceTab == "branches") _ = RenderBranchesView();
             else if (workspaceTab == "stats") _ = LoadStatsInto(RepoStatsHost, false);
+            else Populate();
         }
-        if (topMode == "dashboard") RenderDashboard();
-        else if (topMode == "stats") _ = LoadStatsInto(StatsHost, true);
+        else if (topMode == "dashboard")
+        {
+            if (tabs.Count > 0) DrawTabs();
+            RenderDashboard();
+        }
+        else if (topMode == "stats")
+        {
+            if (tabs.Count > 0) DrawTabs();
+            _ = LoadStatsInto(StatsHost, true);
+        }
     }
 
     private async void SettingsClicked(object sender, RoutedEventArgs args) => await Execute(Appearance);
@@ -425,6 +500,7 @@ public sealed partial class MainWindow : Window
         {
             SaveDraft();
             pinnedCompareBase = null;
+            selectedCommitHash = null;
             Message.Text = State.Remember(candidate.Root).Draft;
             Filter.Text = "";
             HistoryFilter.Text = "";
@@ -458,8 +534,8 @@ public sealed partial class MainWindow : Window
         }
         else if (total > 0)
         {
-            RepoStatusPill.Background = new SolidColorBrush(Color.FromArgb(dark ? (byte)42 : (byte)28, 0xF0, 0x6A, 0x4E));
-            RepoStatusText.Foreground = new SolidColorBrush(dark ? Color.FromArgb(255, 0xFB, 0x92, 0x3C) : Color.FromArgb(255, 0xD9, 0x4E, 0x3B));
+            RepoStatusPill.Background = GitXPalette.GetBrush(Color.FromArgb(dark ? (byte)42 : (byte)28, 0xF0, 0x6A, 0x4E));
+            RepoStatusText.Foreground = GitXPalette.GetBrush(dark ? Color.FromArgb(255, 0xFB, 0x92, 0x3C) : Color.FromArgb(255, 0xD9, 0x4E, 0x3B));
             RepoStatusText.Text = T($"{total} 处未提交改动", $"{total} uncommitted");
             Notice.Text = T($"{total} 个变更文件   ·   最近 {log.Length} 条提交", $"{total} changed files   ·   {log.Length} recent commits");
         }
@@ -470,7 +546,8 @@ public sealed partial class MainWindow : Window
             RepoStatusText.Text = T("✓ 工作区干净", "✓ Clean");
             Notice.Text = T($"工作区干净   ·   最近 {log.Length} 条提交", $"Clean working tree   ·   {log.Length} recent commits");
         }
-        SetTopMode("workspace");
+        SetTopMode("workspace", refresh: false);
+        SetWorkspaceTab(workspaceTab, refresh: false);
         if (switching)
         {
             ActivateTab(candidate.Root);
@@ -481,10 +558,11 @@ public sealed partial class MainWindow : Window
             DrawTabs();
             RenderSidebar();
         }
-        Populate();
-        await RenderBranchDrawer();
+        if (branchDrawerVisible) await RenderBranchDrawer();
+        else BranchDrawerHost.Children.Clear();
         if (workspaceTab == "branches") await RenderBranchesView();
         else if (workspaceTab == "stats") await LoadStatsInto(RepoStatsHost, false);
+        else Populate();
     }
 
     private void FilterChanged(object sender, TextChangedEventArgs args)
@@ -499,41 +577,55 @@ public sealed partial class MainWindow : Window
 
     private void Populate()
     {
-        if (snapshot == null) return;
+        if (snapshot == null || topMode != "workspace") return;
         updating = true;
-        var dark = IsDark;
-        RenderChangesList();
-
-        string histQuery = HistoryFilter.Text.Trim();
-        bool HistMatches(string s) => s.Contains(histQuery, StringComparison.OrdinalIgnoreCase);
-        string? lastCommit = (History.SelectedItem as LogItem)?.Value.Hash;
-        int maxLane = 0;
-        foreach (var c in commits)
+        if (workspaceTab == "changes")
         {
-            if (c.Lane > maxLane) maxLane = c.Lane;
-            foreach (var e in c.Through) { if (e.From > maxLane) maxLane = e.From; if (e.To > maxLane) maxLane = e.To; }
-            foreach (var e in c.Incoming) { if (e.From > maxLane) maxLane = e.From; if (e.To > maxLane) maxLane = e.To; }
-            foreach (var e in c.Outgoing) { if (e.From > maxLane) maxLane = e.From; if (e.To > maxLane) maxLane = e.To; }
+            RenderChangesList();
+            updating = false;
+            ShowSelection();
+            return;
         }
-        double graphWidth = histQuery.Length == 0 ? Math.Clamp(24 + (maxLane + 1) * 14, 68, 168) : 32;
-        double spacing = histQuery.Length == 0
-            ? (maxLane <= 0 ? 14 : Math.Clamp((graphWidth - 24.0) / maxLane, 11.0, 15.0))
-            : 0;
-        ColGraphCol.Width = new GridLength(graphWidth);
-        var histRows = commits
-            .Where(c => HistMatches(c.Subject) || HistMatches(c.Author) || HistMatches(c.Hash))
-            .Select(c => new LogItem(c, spacing, graphWidth, dark)).ToArray();
-        History.ItemsSource = histRows;
-        History.SelectedItem = histRows.FirstOrDefault(r => r.Value.Hash == lastCommit) ?? histRows.FirstOrDefault();
-
+        if (workspaceTab == "history")
+        {
+            var dark = IsDark;
+            string histQuery = HistoryFilter.Text.Trim();
+            bool HistMatches(string s) => s.Contains(histQuery, StringComparison.OrdinalIgnoreCase);
+            string? lastCommit = (History.SelectedItem as LogItem)?.Value.Hash ?? selectedCommitHash;
+            int maxLane = 0;
+            foreach (var c in commits)
+            {
+                if (c.Lane > maxLane) maxLane = c.Lane;
+                foreach (var e in c.Through) { if (e.From > maxLane) maxLane = e.From; if (e.To > maxLane) maxLane = e.To; }
+                foreach (var e in c.Incoming) { if (e.From > maxLane) maxLane = e.From; if (e.To > maxLane) maxLane = e.To; }
+                foreach (var e in c.Outgoing) { if (e.From > maxLane) maxLane = e.From; if (e.To > maxLane) maxLane = e.To; }
+            }
+            double graphWidth = histQuery.Length == 0 ? Math.Clamp(24 + (maxLane + 1) * 14, 68, 168) : 32;
+            double spacing = histQuery.Length == 0
+                ? (maxLane <= 0 ? 14 : Math.Clamp((graphWidth - 24.0) / maxLane, 11.0, 15.0))
+                : 0;
+            ColGraphCol.Width = new GridLength(graphWidth);
+            var histRows = commits
+                .Where(c => HistMatches(c.Subject) || HistMatches(c.Author) || HistMatches(c.Hash))
+                .Select(c => new LogItem(c, spacing, graphWidth, dark)).ToArray();
+            History.ItemsSource = histRows;
+            var selected = histRows.FirstOrDefault(r => r.Value.Hash == lastCommit) ?? histRows.FirstOrDefault();
+            History.SelectedItem = selected;
+            selectedCommitHash = selected?.Value.Hash;
+            updating = false;
+            ShowSelectedCommitDetails();
+            return;
+        }
         updating = false;
-        ShowSelection();
-        ShowSelectedCommitDetails();
     }
 
     private void HistorySelectionChanged(object sender, SelectionChangedEventArgs args)
     {
-        if (!updating && snapshot != null) ShowSelectedCommitDetails();
+        if (!updating && snapshot != null)
+        {
+            selectedCommitHash = (History.SelectedItem as LogItem)?.Value.Hash;
+            ShowSelectedCommitDetails();
+        }
     }
 
     private async void CommitTabChangedClicked(object sender, RoutedEventArgs args)
@@ -624,7 +716,7 @@ public sealed partial class MainWindow : Window
                     var statText = f.IsBinary ? "Bin" : $"+{f.Additions} -{f.Deletions}";
                     var stat = new TextBlock
                     {
-                        Text = statText, FontSize = 10.5, FontFamily = new FontFamily("Consolas"),
+                        Text = statText, FontSize = 10.5, FontFamily = GitXPalette.MonoFont,
                         Foreground = GitXPalette.TextSecondary(dark), VerticalAlignment = VerticalAlignment.Center
                     };
                     Grid.SetColumn(stat, 2);

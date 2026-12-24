@@ -49,7 +49,10 @@ public sealed partial class MainWindow
         };
         Activated += (_, e) =>
         {
-            if (repo != null && State.AutoRefresh && e.WindowActivationState != WindowActivationState.Deactivated) QueueRefresh();
+            if (e.WindowActivationState == WindowActivationState.Deactivated)
+                ScheduleMemoryTrim();
+            else if (repo != null && State.AutoRefresh)
+                QueueRefresh();
         };
     }
 
@@ -250,7 +253,7 @@ public sealed partial class MainWindow
             var closeBtn = new Button
             {
                 Content = "×", FontSize = 12, Padding = new Thickness(4, 0, 4, 1),
-                Background = new SolidColorBrush(Colors.Transparent), BorderThickness = new Thickness(0),
+                Background = GitXPalette.TransparentBrush, BorderThickness = new Thickness(0),
                 CornerRadius = new CornerRadius(5), Foreground = GitXPalette.TextSecondary(dark),
                 VerticalAlignment = VerticalAlignment.Center
             };
@@ -264,23 +267,24 @@ public sealed partial class MainWindow
                 CornerRadius = new CornerRadius(9),
                 BorderThickness = new Thickness(active ? 1 : 0),
                 BorderBrush = active ? GitXPalette.BorderBrush(dark) : null,
-                Background = active ? GitXPalette.CardBrush(dark) : new SolidColorBrush(Colors.Transparent)
+                Background = active ? GitXPalette.CardBrush(dark) : GitXPalette.TransparentBrush
             };
             ToolTipService.SetToolTip(button, p.Root);
             button.Click += async (_, _) => await Execute(() => Switch(p.Root));
-            var menu = new MenuFlyout();
-            Entry(menu, p.Pinned ? T("取消固定", "Unpin") : T("固定", "Pin"), () =>
+            button.ContextFlyout = LazyMenu(menu =>
             {
-                p.Pinned = !p.Pinned;
-                DrawTabs();
-                RenderSidebar();
-                Save();
-                return Task.CompletedTask;
+                Entry(menu, p.Pinned ? T("取消固定", "Unpin") : T("固定", "Pin"), () =>
+                {
+                    p.Pinned = !p.Pinned;
+                    DrawTabs();
+                    RenderSidebar();
+                    Save();
+                    return Task.CompletedTask;
+                });
+                Entry(menu, T("在新窗口打开", "Open in new window"), () => NewWindow(p.Root));
+                AddExternalAppMenuItems(menu, p.Root);
+                Entry(menu, T("关闭标签", "Close tab"), () => CloseTab(p));
             });
-            Entry(menu, T("在新窗口打开", "Open in new window"), () => NewWindow(p.Root));
-            AddExternalAppMenuItems(menu, p.Root);
-            Entry(menu, T("关闭标签", "Close tab"), () => CloseTab(p));
-            button.ContextFlyout = menu;
             Tabs.Children.Add(button);
         }
     }
@@ -303,11 +307,14 @@ public sealed partial class MainWindow
                 History.ItemsSource = Lines.ItemsSource = CommitDiffLines.ItemsSource = null;
                 selectedChange = null;
                 ChangesListHost.Children.Clear();
+                BranchDrawerHost.Children.Clear();
                 CommitFilesList.Items.Clear();
+                selectedCommitHash = null;
                 RepoPath.Text = "";
                 Title = "GitX";
                 SetTopMode("dashboard");
                 Localize();
+                ScheduleMemoryTrim();
             }
         }
         tabs.Remove(p);
