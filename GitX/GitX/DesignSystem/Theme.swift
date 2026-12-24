@@ -164,7 +164,36 @@ struct AmbientCanvasBackground: View {
                 endRadius: 560
             )
         }
+        .drawingGroup()
         .ignoresSafeArea()
+    }
+}
+
+// MARK: - Non-Observable Scroll Activity Tracker
+
+/// Tracks active scroll phases without triggering `@Observable` view invalidations,
+/// allowing cards and canvases inside a `ScrollView` to suppress hover animations
+/// and redraws during scrolling with zero start/stop layout hitches.
+@MainActor
+final class ScrollActivityTracker {
+    var isScrolling: Bool = false
+    private var clearHoveredCallback: (() -> Void)?
+
+    func setScrolling(_ scrolling: Bool) {
+        guard isScrolling != scrolling else { return }
+        isScrolling = scrolling
+        if scrolling {
+            clearHoveredCallback?()
+            clearHoveredCallback = nil
+        }
+    }
+
+    func registerHoverClear(_ clear: @escaping () -> Void) {
+        clearHoveredCallback = clear
+    }
+
+    func clearHoverRegistration() {
+        clearHoveredCallback = nil
     }
 }
 
@@ -173,37 +202,43 @@ struct AmbientCanvasBackground: View {
 struct GlassCardModifier: ViewModifier {
     var cornerRadius: CGFloat = 18
     var padding: CGFloat = 16
+    var shadowRadius: CGFloat = 8
     @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+
         content
             .padding(padding)
             .background {
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                shape
                     .fill(GitXTheme.cardSurface(scheme: scheme))
                     .shadow(
-                        color: Color.black.opacity(scheme == .dark ? 0.28 : 0.06),
-                        radius: 14,
+                        color: Color.black.opacity(scheme == .dark ? 0.24 : 0.055),
+                        radius: shadowRadius,
                         x: 0,
-                        y: 6
-                    )
-                    .shadow(
-                        color: Color.black.opacity(scheme == .dark ? 0.15 : 0.025),
-                        radius: 2,
-                        x: 0,
-                        y: 1
+                        y: shadowRadius > 0 ? 4 : 0
                     )
             }
             .overlay {
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                shape
                     .strokeBorder(GitXTheme.cardBorder(scheme: scheme), lineWidth: 1)
+                    .allowsHitTesting(false)
             }
     }
 }
 
 extension View {
-    func glassCard(cornerRadius: CGFloat = 18, padding: CGFloat = 16) -> some View {
-        modifier(GlassCardModifier(cornerRadius: cornerRadius, padding: padding))
+    func glassCard(
+        cornerRadius: CGFloat = 18,
+        padding: CGFloat = 16,
+        shadowRadius: CGFloat = 8
+    ) -> some View {
+        modifier(GlassCardModifier(
+            cornerRadius: cornerRadius,
+            padding: padding,
+            shadowRadius: shadowRadius
+        ))
     }
 }
 
@@ -831,24 +866,30 @@ struct FloatingGlassDock: View {
                 }
             }
             .padding(5)
-            .glassFloatingSurface(in: Capsule(style: .continuous))
+            .background {
+                Capsule(style: .continuous)
+                    .fill(scheme == .dark ? Color(hex: 0x1A1F2D).opacity(0.94) : Color.white.opacity(0.94))
+                    .shadow(color: Color.black.opacity(scheme == .dark ? 0.36 : 0.12), radius: 14, x: 0, y: 6)
+            }
             .overlay {
                 Capsule(style: .continuous)
-                    .strokeBorder(scheme == .dark ? Color.white.opacity(0.16) : Color.white.opacity(0.85), lineWidth: 1)
+                    .strokeBorder(scheme == .dark ? Color.white.opacity(0.15) : Color.black.opacity(0.08), lineWidth: 1)
             }
-            .shadow(color: Color.black.opacity(scheme == .dark ? 0.38 : 0.12), radius: 18, x: 0, y: 8)
 
             Button(action: onAddRepo) {
                 Image(systemName: "plus")
                     .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(scheme == .dark ? Color(hex: 0x34D399) : Color(hex: 0x1E8E62))
                     .frame(width: 40, height: 40)
-                    .glassFloatingSurface(in: Circle())
+                    .background {
+                        Circle()
+                            .fill(scheme == .dark ? Color(hex: 0x1A1F2D).opacity(0.94) : Color.white.opacity(0.94))
+                            .shadow(color: Color.black.opacity(scheme == .dark ? 0.32 : 0.12), radius: 12, x: 0, y: 5)
+                    }
                     .overlay {
                         Circle()
-                            .strokeBorder(scheme == .dark ? Color.white.opacity(0.16) : Color.white.opacity(0.85), lineWidth: 1)
+                            .strokeBorder(scheme == .dark ? Color.white.opacity(0.15) : Color.black.opacity(0.08), lineWidth: 1)
                     }
-                    .shadow(color: Color.black.opacity(scheme == .dark ? 0.35 : 0.12), radius: 14, x: 0, y: 6)
             }
             .buttonStyle(.plain)
             .help(lang.t("添加本地仓库", "Add Local Repository"))
@@ -926,11 +967,12 @@ struct GradientHeroBanner<HeaderAccessory: View, Content: View>: View {
                         )
                     )
             }
+            .drawingGroup()
             .shadow(
-                color: GitXTheme.accentColor(for: accentIndex).opacity(0.32),
-                radius: 18,
+                color: GitXTheme.accentColor(for: accentIndex).opacity(0.28),
+                radius: 12,
                 x: 0,
-                y: 8
+                y: 6
             )
         }
         .overlay {
@@ -1110,8 +1152,36 @@ enum DateDisplay {
 
     static func relativeString(from date: Date?, language: AppLanguage = L10n.current) -> String {
         guard let date else { return "—" }
-        let formatter = language.isEnglish ? relativeEn : relativeZh
-        return formatter.localizedString(for: date, relativeTo: Date())
+        let seconds = Int(Date().timeIntervalSince(date))
+        if seconds < 0 {
+            let formatter = language.isEnglish ? relativeEn : relativeZh
+            return formatter.localizedString(for: date, relativeTo: Date())
+        }
+        if seconds < 60 {
+            return language.isEnglish ? "just now" : "刚刚"
+        }
+        let minutes = seconds / 60
+        if minutes < 60 {
+            return language.isEnglish ? "\(minutes)m ago" : "\(minutes)分钟前"
+        }
+        let hours = minutes / 60
+        if hours < 24 {
+            return language.isEnglish ? "\(hours)h ago" : "\(hours)小时前"
+        }
+        let days = hours / 24
+        if days < 7 {
+            return language.isEnglish ? "\(days)d ago" : "\(days)天前"
+        }
+        let weeks = days / 7
+        if days < 30 {
+            return language.isEnglish ? "\(weeks)w ago" : "\(weeks)周前"
+        }
+        let months = days / 30
+        if days < 365 {
+            return language.isEnglish ? "\(months)mo ago" : "\(months)个月前"
+        }
+        let years = max(1, days / 365)
+        return language.isEnglish ? "\(years)y ago" : "\(years)年前"
     }
 
     static func fullDateString(from date: Date, language: AppLanguage = L10n.current) -> String {
