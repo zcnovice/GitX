@@ -362,7 +362,7 @@ private struct DashboardRepoCardView: View {
     @Environment(WindowSession.self) private var session
     @Environment(\.colorScheme) private var scheme
     @Environment(\.appLanguage) private var lang
-    @State private var isHovered = false
+    @State private var hover = DashboardCardHover()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 11) {
@@ -437,20 +437,10 @@ private struct DashboardRepoCardView: View {
             }
         }
         .glassCard(cornerRadius: 18, padding: 16, shadowRadius: 6)
-        .scaleEffect(isHovered ? 1.01 : 1.0)
-        .animation(.easeOut(duration: 0.14), value: isHovered)
-        .onHover { hovering in
-            if hovering {
-                guard !scrollTracker.isScrolling else { return }
-                isHovered = true
-                scrollTracker.registerHoverClear {
-                    isHovered = false
-                }
-            } else if isHovered {
-                isHovered = false
-                scrollTracker.clearHoverRegistration()
-            }
-        }
+        .scaleEffect(hover.isHovered ? 1.01 : 1.0)
+        .animation(.easeOut(duration: 0.14), value: hover.isHovered)
+        .onHover { scrollTracker.setPointer(inside: $0, card: hover) }
+        .onDisappear { scrollTracker.setPointer(inside: false, card: hover) }
         .onTapGesture {
             session.selectedDestination = .repository(repo.id)
         }
@@ -474,7 +464,7 @@ private struct DashboardRepoCardView: View {
             }
         }
         .overlay(alignment: .topTrailing) {
-            if isHovered && summary?.isMissing != true {
+            if hover.isHovered && summary?.isMissing != true {
                 HStack(spacing: 4) {
                     quickIcon("arrow.down.circle", help: "Fetch") {
                         Task { await store.fetchSingleRepository(repo) }
@@ -567,7 +557,7 @@ private struct DashboardCompactRepoRow: View {
     @Environment(WindowSession.self) private var session
     @Environment(\.colorScheme) private var scheme
     @Environment(\.appLanguage) private var lang
-    @State private var isHovered = false
+    @State private var hover = DashboardCardHover()
 
     var body: some View {
         HStack(spacing: 12) {
@@ -603,28 +593,18 @@ private struct DashboardCompactRepoRow: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 9.5)
         .background(
-            isHovered ? GitXTheme.subtleFill(scheme: scheme) : GitXTheme.subtleFill(scheme: scheme).opacity(0.45),
+            hover.isHovered ? GitXTheme.subtleFill(scheme: scheme) : GitXTheme.subtleFill(scheme: scheme).opacity(0.45),
             in: RoundedRectangle(cornerRadius: 12, style: .continuous)
         )
         .overlay {
-            if isHovered {
+            if hover.isHovered {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .strokeBorder(GitXTheme.cardBorder(scheme: scheme), lineWidth: 1)
             }
         }
         .contentShape(Rectangle())
-        .onHover { hovering in
-            if hovering {
-                guard !scrollTracker.isScrolling else { return }
-                isHovered = true
-                scrollTracker.registerHoverClear {
-                    isHovered = false
-                }
-            } else if isHovered {
-                isHovered = false
-                scrollTracker.clearHoverRegistration()
-            }
-        }
+        .onHover { scrollTracker.setPointer(inside: $0, card: hover) }
+        .onDisappear { scrollTracker.setPointer(inside: false, card: hover) }
         .onTapGesture {
             session.selectedDestination = .repository(repo.id)
         }

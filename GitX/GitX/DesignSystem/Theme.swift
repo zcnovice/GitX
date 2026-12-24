@@ -169,34 +169,6 @@ struct AmbientCanvasBackground: View {
     }
 }
 
-// MARK: - Non-Observable Scroll Activity Tracker
-
-/// Tracks active scroll phases without triggering `@Observable` view invalidations,
-/// allowing cards and canvases inside a `ScrollView` to suppress hover animations
-/// and redraws during scrolling with zero start/stop layout hitches.
-@MainActor
-final class ScrollActivityTracker {
-    var isScrolling: Bool = false
-    private var clearHoveredCallback: (() -> Void)?
-
-    func setScrolling(_ scrolling: Bool) {
-        guard isScrolling != scrolling else { return }
-        isScrolling = scrolling
-        if scrolling {
-            clearHoveredCallback?()
-            clearHoveredCallback = nil
-        }
-    }
-
-    func registerHoverClear(_ clear: @escaping () -> Void) {
-        clearHoveredCallback = clear
-    }
-
-    func clearHoverRegistration() {
-        clearHoveredCallback = nil
-    }
-}
-
 // MARK: - GlassCard Modifier & Container
 
 struct GlassCardModifier: ViewModifier {
