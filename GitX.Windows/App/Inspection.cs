@@ -17,8 +17,9 @@ public sealed partial class MainWindow
             CommitDiffLines.ItemsSource = lines.Select(line => new LineItem(line)).ToArray();
             return;
         }
-        SetTopMode("workspace");
-        SetWorkspaceTab("changes");
+        SetTopMode("workspace", refresh: false);
+        SetWorkspaceTab("changes", refresh: false);
+        if (snapshot != null) RenderChangesList();
         preview?.Cancel();
         preview = null;
         DiffScroll.ChangeView(0, 0, null, true);
@@ -64,9 +65,11 @@ public sealed partial class MainWindow
         }
         query.TextChanged += (_, _) => Fill();
         Fill();
-        if (await Ask(T("选择要追溯的文件", "Choose a file to inspect"), Form(query, list), T("打开", "Open"))
-            && list.SelectedItem is ListViewItem { Tag: string selected }) return selected;
-        return null;
+        var accepted = await Ask(T("选择要追溯的文件", "Choose a file to inspect"), Form(query, list), T("打开", "Open"));
+        var selected = accepted && list.SelectedItem is ListViewItem { Tag: string s } ? s : null;
+        list.Items.Clear();
+        ScheduleMemoryTrim();
+        return selected;
     }
 
     private static string FormatBytes(long bytes) => bytes switch
@@ -90,7 +93,7 @@ public sealed partial class MainWindow
             : meta;
         var text = new TextBlock
         {
-            Text = file.Text, FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Consolas"),
+            Text = file.Text, FontFamily = GitXPalette.MonoFont,
             FontSize = 12, IsTextSelectionEnabled = true
         };
         var scroller = new ScrollViewer
@@ -99,6 +102,7 @@ public sealed partial class MainWindow
             HorizontalScrollMode = ScrollMode.Enabled, Content = text
         };
         await Ask(T("历史源码", "Historical source"), Form(Note(header), scroller), T("关闭", "Close"));
+        ScheduleMemoryTrim();
     }
 
     private async Task ConfirmRestoreFile(string revision, string filePath)
@@ -140,8 +144,11 @@ public sealed partial class MainWindow
         }
         query.TextChanged += (_, _) => Fill();
         Fill();
-        if (!await Ask(T($"文件历史 · {filePath}", $"File history · {filePath}"), Form(query, list, action), T("执行", "Open"))) return;
-        if (list.SelectedItem is not ListViewItem { Tag: FileHistoryEntry selected }) return;
+        var accepted = await Ask(T($"文件历史 · {filePath}", $"File history · {filePath}"), Form(query, list, action), T("执行", "Open"));
+        var selected = accepted && list.SelectedItem is ListViewItem { Tag: FileHistoryEntry e } ? e : null;
+        list.Items.Clear();
+        ScheduleMemoryTrim();
+        if (selected == null) return;
         switch (action.SelectedIndex)
         {
             case 0:
@@ -188,8 +195,11 @@ public sealed partial class MainWindow
         query.TextChanged += (_, _) => Fill();
         Fill();
         var title = revision == null ? $"Blame · {filePath}" : $"Blame · {filePath} @ {revision[..Math.Min(7, revision.Length)]}";
-        if (!await Ask(title, Form(query, list, action), T("执行", "Open"))) return;
-        if (list.SelectedItem is not ListViewItem { Tag: BlameLine selected }) return;
+        var accepted = await Ask(title, Form(query, list, action), T("执行", "Open"));
+        var selected = accepted && list.SelectedItem is ListViewItem { Tag: BlameLine b } ? b : null;
+        list.Items.Clear();
+        ScheduleMemoryTrim();
+        if (selected == null) return;
         if (action.SelectedIndex == 0)
         {
             if (selected.Uncommitted) { Notice.Text = T("该行尚未提交", "Line is uncommitted"); return; }
@@ -232,9 +242,12 @@ public sealed partial class MainWindow
         query.TextChanged += (_, _) => Fill();
         Fill();
         var shortRev = revision[..Math.Min(10, revision.Length)];
-        if (!await Ask(T($"历史文件树 · {shortRev} ({entries.Length})", $"File tree · {shortRev} ({entries.Length})"),
-            Form(query, list, action), T("执行", "Open"))) return;
-        if (list.SelectedItem is not ListViewItem { Tag: TreeEntry selected }) return;
+        var accepted = await Ask(T($"历史文件树 · {shortRev} ({entries.Length})", $"File tree · {shortRev} ({entries.Length})"),
+            Form(query, list, action), T("执行", "Open"));
+        var selected = accepted && list.SelectedItem is ListViewItem { Tag: TreeEntry e } ? e : null;
+        list.Items.Clear();
+        ScheduleMemoryTrim();
+        if (selected == null) return;
         switch (action.SelectedIndex)
         {
             case 0:

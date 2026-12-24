@@ -156,7 +156,7 @@ public sealed partial class MainWindow
             Background = GitXPalette.HeroGradient(isStats: true),
             Child = new FontIcon
             {
-                Glyph = "\uE8AB", FontSize = 15, Foreground = new SolidColorBrush(Colors.White),
+                Glyph = "\uE8AB", FontSize = 15, Foreground = GitXPalette.WhiteBrush,
                 HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
             }
         };
@@ -357,10 +357,13 @@ public sealed partial class MainWindow
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
             TextWrapping = TextWrapping.Wrap
         };
-        var diffLinesHost = new StackPanel { Spacing = 0 };
+        var diffRepeater = new ItemsRepeater
+        {
+            ItemTemplate = (DataTemplate)Application.Current.Resources["GitXDiffLineTemplate"]
+        };
         var diffScroll = new ScrollViewer
         {
-            Content = diffLinesHost,
+            Content = diffRepeater,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollMode = ScrollMode.Enabled
@@ -384,8 +387,8 @@ public sealed partial class MainWindow
         {
             void Apply(Button b, bool active)
             {
-                b.Background = active ? GitXPalette.AccentBrush(dark) : new SolidColorBrush(Colors.Transparent);
-                b.Foreground = active ? new SolidColorBrush(Colors.White) : GitXPalette.TextSecondary(dark);
+                b.Background = active ? GitXPalette.AccentBrush(dark) : GitXPalette.TransparentBrush;
+                b.Foreground = active ? GitXPalette.WhiteBrush : GitXPalette.TextSecondary(dark);
                 b.FontWeight = active ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
             }
             Apply(twoDotBtn, !threeDot);
@@ -393,7 +396,7 @@ public sealed partial class MainWindow
 
             void ApplyLeftTab(Button b, bool active)
             {
-                b.Background = active ? GitXPalette.CardBrush(dark) : new SolidColorBrush(Colors.Transparent);
+                b.Background = active ? GitXPalette.CardBrush(dark) : GitXPalette.TransparentBrush;
                 b.Foreground = active ? GitXPalette.TextPrimary(dark) : GitXPalette.TextSecondary(dark);
                 b.FontWeight = active ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
             }
@@ -403,29 +406,16 @@ public sealed partial class MainWindow
 
         void RenderDiffLines(DiffLine[] lines, string emptyText)
         {
-            diffLinesHost.Children.Clear();
             diffScroll.ChangeView(0, 0, null, true);
             if (lines.Length == 0)
             {
+                diffRepeater.ItemsSource = null;
                 diffHint.Text = emptyText;
                 diffHint.Visibility = Visibility.Visible;
                 return;
             }
             diffHint.Visibility = Visibility.Collapsed;
-            var consolas = new FontFamily("Consolas");
-            foreach (var raw in lines)
-            {
-                var item = new LineItem(raw);
-                diffLinesHost.Children.Add(new Border
-                {
-                    Background = item.Fill,
-                    Child = new TextBlock
-                    {
-                        Text = item.Text, FontFamily = consolas, FontSize = 12,
-                        Padding = new Thickness(8, 2, 18, 2), IsTextSelectionEnabled = true
-                    }
-                });
-            }
+            diffRepeater.ItemsSource = lines.Select(raw => new LineItem(raw)).ToArray();
         }
 
         async Task LoadSelectedDiffAsync()
@@ -436,7 +426,7 @@ public sealed partial class MainWindow
             var token = diffCts.Token;
 
             diffStatPills.Children.Clear();
-            diffLinesHost.Children.Clear();
+            diffRepeater.ItemsSource = null;
             historyBtn.IsEnabled = blameBtn.IsEnabled = false;
 
             if (commitMode)
@@ -552,7 +542,7 @@ public sealed partial class MainWindow
                         VerticalAlignment = VerticalAlignment.Center,
                         Child = new TextBlock
                         {
-                            Text = f.Status, FontFamily = new FontFamily("Consolas"),
+                            Text = f.Status, FontFamily = GitXPalette.MonoFont,
                             FontSize = 10, FontWeight = Microsoft.UI.Text.FontWeights.Bold,
                             Foreground = GitXPalette.ChangeBrush(code, dark),
                             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
@@ -577,13 +567,13 @@ public sealed partial class MainWindow
 
                     var statPanel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
                     if (f.IsBinary)
-                        statPanel.Children.Add(new TextBlock { Text = "Bin", FontSize = 10, FontFamily = new FontFamily("Consolas"), Foreground = GitXPalette.TextSecondary(dark) });
+                        statPanel.Children.Add(new TextBlock { Text = "Bin", FontSize = 10, FontFamily = GitXPalette.MonoFont, Foreground = GitXPalette.TextSecondary(dark) });
                     else
                     {
                         if (f.Additions > 0)
-                            statPanel.Children.Add(new TextBlock { Text = $"+{f.Additions}", FontSize = 10.5, FontFamily = new FontFamily("Consolas"), Foreground = GitXPalette.ChangeBrush('A', dark) });
+                            statPanel.Children.Add(new TextBlock { Text = $"+{f.Additions}", FontSize = 10.5, FontFamily = GitXPalette.MonoFont, Foreground = GitXPalette.ChangeBrush('A', dark) });
                         if (f.Deletions > 0)
-                            statPanel.Children.Add(new TextBlock { Text = $"-{f.Deletions}", FontSize = 10.5, FontFamily = new FontFamily("Consolas"), Foreground = new SolidColorBrush(Color.FromArgb(255, 0xDC, 0x26, 0x26)) });
+                            statPanel.Children.Add(new TextBlock { Text = $"-{f.Deletions}", FontSize = 10.5, FontFamily = GitXPalette.MonoFont, Foreground = GitXPalette.GetBrush(Color.FromArgb(255, 0xDC, 0x26, 0x26)) });
                     }
                     Grid.SetColumn(statPanel, 2);
                     row.Children.Add(statPanel);
@@ -595,7 +585,7 @@ public sealed partial class MainWindow
                         Padding = new Thickness(6, 5, 7, 5), CornerRadius = new CornerRadius(7),
                         BorderThickness = new Thickness(active ? 1 : 0),
                         BorderBrush = active ? GitXPalette.AccentBrush(dark) : null,
-                        Background = active ? GitXPalette.AccentSoftBrush(dark) : new SolidColorBrush(Colors.Transparent)
+                        Background = active ? GitXPalette.AccentSoftBrush(dark) : GitXPalette.TransparentBrush
                     };
                     ToolTipService.SetToolTip(btn, f.OldPath != null ? $"{f.OldPath} → {f.Path}" : f.Path);
                     btn.Click += async (_, _) =>
@@ -651,7 +641,7 @@ public sealed partial class MainWindow
                         Padding = new Thickness(8, 6, 8, 6), CornerRadius = new CornerRadius(7),
                         BorderThickness = new Thickness(active ? 1 : 0),
                         BorderBrush = active ? GitXPalette.AccentBrush(dark) : null,
-                        Background = active ? GitXPalette.AccentSoftBrush(dark) : new SolidColorBrush(Colors.Transparent)
+                        Background = active ? GitXPalette.AccentSoftBrush(dark) : GitXPalette.TransparentBrush
                     };
                     btn.Click += async (_, _) =>
                     {
@@ -677,7 +667,7 @@ public sealed partial class MainWindow
             subtitleText.Text = $"{bEnd.Label}  {sep}  {tEnd.Label}";
             statsPills.Children.Clear();
             leftListHost.Children.Clear();
-            diffLinesHost.Children.Clear();
+            diffRepeater.ItemsSource = null;
             diffHint.Text = T("正在计算版本差异…", "Computing diff…");
             diffHint.Visibility = Visibility.Visible;
             StyleModeButtons();
@@ -767,6 +757,14 @@ public sealed partial class MainWindow
             compareCts?.Dispose();
             diffCts?.Cancel();
             diffCts?.Dispose();
+            diffRepeater.ItemsSource = null;
+            leftListHost.Children.Clear();
+            statsPills.Children.Clear();
+            diffStatPills.Children.Clear();
+            currentSummary = null;
+            selectedFile = null;
+            selectedCommit = null;
+            ScheduleMemoryTrim();
         }
 
         if (pendingInspect != null)
