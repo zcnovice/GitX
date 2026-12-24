@@ -1010,18 +1010,20 @@ enum GitService {
         try await GitRunner.shared.run(args: ["checkout", name], in: path)
     }
 
-    static func createBranch(at path: String, name: String, source: BranchCreationSource = .current, checkout: Bool = true) async throws {
+    static func createBranch(at path: String, name: String, source: BranchCreationSource = .current, checkout: Bool = true, track: Bool = true) async throws {
         try await validateBranchName(at: path, name: name, branches: branches(at: path))
         let args: [String]
         switch source {
         case .current:
             args = checkout ? ["checkout", "-b", name] : ["branch", name]
         case .commit(let hash):
-            args = checkout ? ["checkout", "-b", name, hash] : ["branch", name, hash]
+            let commit = try await branchStartCommit(at: path, input: hash)
+            args = checkout ? ["checkout", "-b", name, commit.hash] : ["branch", name, commit.hash]
         case .remote(let branch):
+            let tracking = track ? "--track" : "--no-track"
             args = checkout
-                ? ["checkout", "--track", "-b", name, branch.fullRef]
-                : ["branch", "--track", "--", name, branch.fullRef]
+                ? ["checkout", tracking, "-b", name, branch.fullRef]
+                : ["branch", tracking, "--", name, branch.fullRef]
         }
         try await GitRunner.shared.run(args: args, in: path)
     }

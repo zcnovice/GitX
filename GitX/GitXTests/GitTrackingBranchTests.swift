@@ -174,3 +174,39 @@ extension GitTrackingBranchTests {
         }
     }
 }
+
+extension GitTrackingBranchTests {
+    @Test func sourceSelectionAndTrackingOptOut() async throws {
+        try await withRepo { path in
+            for args in [["config", "branch.autoSetupMerge", "always"], ["remote", "add", "origin", "."],
+                         ["update-ref", "refs/remotes/origin/feat/a", "HEAD"],
+                         ["update-ref", "refs/remotes/origin/feat/b", "HEAD"],
+                         ["commit", "--allow-empty", "-m", "newer"]] {
+                try await GitRunner.shared.run(args: args, in: path)
+            }
+            let branches = try await GitService.branches(at: path)
+            let a = try #require(branches.first { $0.remoteBranchName == "feat/a" })
+            let b = try #require(branches.first { $0.remoteBranchName == "feat/b" })
+            var draft = BranchDraft(.remote(a))
+            #expect(draft.name == "feat/a")
+            draft.select(b)
+            #expect(draft.name == "feat/b")
+            draft.name = "my-work"
+            draft.select(a)
+            #expect(draft.name == "my-work")
+            draft.changeRemote("fork")
+            #expect(draft.ref.isEmpty && draft.name == "my-work")
+            try await GitService.createBranch(at: path, name: "no-track", source: .remote(a), checkout: false, track: false)
+            try await GitService.createBranch(at: path, name: "pinned", source: .commit(a.lastCommitHash), checkout: true)
+            let after = try await GitService.branches(at: path)
+            let noTrack = try #require(after.first { $0.localName == "no-track" })
+            #expect(noTrack.upstreamRef == nil)
+            #expect(noTrack.lastCommitHash == a.lastCommitHash)
+            #expect(after.first { $0.isCurrent }?.localName == "pinned")
+            #expect(after.first { $0.isCurrent }?.lastCommitHash == a.lastCommitHash)
+            await #expect(throws: BranchActionError.self) {
+                _ = try await GitService.branchStartCommit(at: path, input: "HEAD~1")
+            }
+        }
+    }
+}

@@ -67,3 +67,18 @@ extension GitService {
         try await runner.run(args: ["branch", "--set-upstream-to=\(remote.fullRef)", "--", local.localName], in: path)
     }
 }
+
+extension GitService {
+    static func branchStartCommit(at path: String, input: String) async throws -> GitCommit {
+        let invalid = BranchActionError("请输入有效且唯一的提交哈希。", "Enter a valid, unambiguous commit hash.")
+        guard (4...64).contains(input.count), input.allSatisfy(\.isHexDigit) else { throw invalid }
+        let result = try await GitRunner.shared.run(
+            args: ["rev-parse", "--verify", "--quiet", "--end-of-options", "\(input)^{commit}"],
+            in: path, allowFailure: true
+        )
+        let hash = result.stdout.trimmingCharacters(in: .newlines)
+        guard result.succeeded, hash.hasPrefix(input.lowercased()),
+              let commit = try await commitInfo(at: path, hash: hash) else { throw invalid }
+        return commit
+    }
+}

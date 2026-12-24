@@ -2888,9 +2888,9 @@ final class RepositoryWorkspaceModel {
         return failure
     }
 
-    func createBranch(name: String, source: BranchCreationSource, checkout: Bool) async -> String? {
+    func createBranch(name: String, source: BranchCreationSource, checkout: Bool, track: Bool = true) async -> String? {
         await performBranchAction(L10n.t("创建分支 \(name)", "Create branch \(name)")) {
-            try await GitService.createBranch(at: self.repository.path, name: name, source: source, checkout: checkout)
+            try await GitService.createBranch(at: self.repository.path, name: name, source: source, checkout: checkout, track: track)
         }
     }
 
