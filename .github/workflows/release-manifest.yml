@@ -1,0 +1,79 @@
+name: Release Manifest
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Optional existing release tag (e.g. v0.2.0) to generate and upload latest.json
+        type: string
+        required: false
+        default: ''
+  release:
+    types: [published, edited]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-manifest-${{ github.event.release.tag_name || inputs.release_tag || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish-manifest:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Resolve release tag
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          IS_DRAFT: ${{ github.event.release.draft }}
+          IS_PRERELEASE: ${{ github.event.release.prerelease }}
+          INPUT_TAG: ${{ inputs.release_tag }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag=''
+          if [ "$EVENT_NAME" = "release" ]; then
+            if [ "$IS_DRAFT" != "true" ] && [ "$IS_PRERELEASE" != "true" ]; then
+              if printf '%s' "$RELEASE_TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+                tag="$RELEASE_TAG"
+              else
+                echo "Skipping manifest generation for non-SemVer tag: $RELEASE_TAG"
+              fi
+            fi
+          elif [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            if [ -n "$INPUT_TAG" ]; then
+              trimmed="$(printf '%s' "$INPUT_TAG" | xargs)"
+              if ! printf '%s' "$trimmed" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+                echo "Invalid release_tag '$trimmed'. Expected format vX.Y.Z." >&2
+                exit 1
+              fi
+              tag="$trimmed"
+            else
+              latest="$(gh api "repos/${GH_REPO}/releases/latest" --jq '.tag_name')"
+              if printf '%s' "$latest" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+                tag="$latest"
+              else
+                echo "Latest release tag '$latest' is not SemVer vX.Y.Z." >&2
+                exit 1
+              fi
+            fi
+          fi
+          echo "release_tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        if: steps.meta.outputs.release_tag != ''
+
+      - name: Generate and upload latest.json
+        if: steps.meta.outputs.release_tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ steps.meta.outputs.release_tag }}
+        run: |
+          gh api "repos/${GH_REPO}/releases/tags/${RELEASE_TAG}" > release.json
+          python3 .github/scripts/generate_latest_manifest.py --input release.json --output latest.json
+          gh release upload "$RELEASE_TAG" latest.json --clobber
