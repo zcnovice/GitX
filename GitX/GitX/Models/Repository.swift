@@ -84,6 +84,11 @@ struct SavedRepository: Identifiable, Codable, Hashable, Sendable {
         return Int(hash % 8)
     }
 
+    func matchesSearch(_ normalizedQuery: String) -> Bool {
+        normalizedQuery.isEmpty || name.lowercased().contains(normalizedQuery)
+            || path.lowercased().contains(normalizedQuery)
+    }
+
     var abbreviatedPath: String {
         let home = NSHomeDirectory()
         if path.hasPrefix(home) {
@@ -167,12 +172,56 @@ enum RepoFilter: String, CaseIterable, Identifiable, Sendable {
 
     var id: String { rawValue }
 
+    func matches(_ summary: RepositoryStatusSummary?) -> Bool {
+        switch self {
+        case .all: return true
+        case .dirty: return summary?.isMissing != true && (summary?.totalDirtyCount ?? 0) > 0
+        case .unpushed: return summary?.isMissing != true && summary?.hasUnpushed == true
+        case .missing: return summary?.isMissing == true
+        }
+    }
+
     func title(in lang: AppLanguage) -> String {
         switch self {
         case .all: return lang.t("全部", "All")
         case .dirty: return lang.t("有改动", "Modified")
         case .unpushed: return lang.t("待推送", "Unpushed")
         case .missing: return lang.t("失效", "Missing")
+        }
+    }
+}
+
+/// Counts cover all top-level repositories. Search and the active filter
+/// narrow only the visible list, preserving catalog order.
+struct RepositoryDashboardSnapshot {
+    private(set) var totalCount = 0
+    private(set) var dirtyCount = 0
+    private(set) var unpushedCount = 0
+    private(set) var missingCount = 0
+    private(set) var filtered: [SavedRepository] = []
+
+    init(repositories: [SavedRepository], summaries: [UUID: RepositoryStatusSummary],
+         filter: RepoFilter, searchText: String) {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        filtered.reserveCapacity(repositories.count)
+        for repo in repositories where !repo.isLinkedWorktree {
+            let summary = summaries[repo.id]
+            totalCount += 1
+            if RepoFilter.dirty.matches(summary) { dirtyCount += 1 }
+            if RepoFilter.unpushed.matches(summary) { unpushedCount += 1 }
+            if RepoFilter.missing.matches(summary) { missingCount += 1 }
+            if filter.matches(summary) && repo.matchesSearch(query) {
+                filtered.append(repo)
+            }
+        }
+    }
+
+    func count(for filter: RepoFilter) -> Int {
+        switch filter {
+        case .all: return totalCount
+        case .dirty: return dirtyCount
+        case .unpushed: return unpushedCount
+        case .missing: return missingCount
         }
     }
 }

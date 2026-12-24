@@ -108,3 +108,52 @@ struct GlassCardShadowTests {
         }
     }
 }
+
+struct RepositoryDashboardTests {
+    @Test func countsAreIndependentOfSearchAndExcludeWorktrees() {
+        let parent = SavedRepository(name: "项目 Alpha", path: "/code/One")
+        let child = SavedRepository(name: "feature", path: "/code/Two", parentRepositoryId: parent.id)
+        let missing = SavedRepository(name: "Missing", path: "/code/Gone")
+        let unknown = SavedRepository(name: "New", path: "/Other/New")
+        let clean = SavedRepository(name: "Clean", path: "/code/Clean")
+        let dirty = SavedRepository(name: "Local", path: "/code/Local")
+        let ahead = SavedRepository(name: "Remote", path: "/code/Remote")
+        let repos = [parent, child, missing, unknown, clean, dirty, ahead]
+        let summaries: [UUID: RepositoryStatusSummary] = [
+            parent.id: .init(stagedCount: 1, aheadCount: 1),
+            child.id: .init(unstagedCount: 1, aheadCount: 2),
+            missing.id: .init(unstagedCount: 2, aheadCount: 1, isMissing: true),
+            clean.id: .init(), dirty.id: .init(untrackedCount: 1), ahead.id: .init(aheadCount: 1)
+        ]
+        let expected: [RepoFilter: [SavedRepository]] = [
+            .all: [parent, missing, unknown, clean, dirty, ahead],
+            .dirty: [parent, dirty], .unpushed: [parent, ahead], .missing: [missing]
+        ]
+        for filter in RepoFilter.allCases {
+            for query in ["", "  ", "  项目 ALPHA\n", "code/ONE", "no match"] {
+                let snapshot = RepositoryDashboardSnapshot(
+                    repositories: repos, summaries: summaries, filter: filter, searchText: query
+                )
+                let matches = expected[filter] ?? []
+                switch query {
+                case "", "  ": #expect(snapshot.filtered == matches)
+                case "no match": #expect(snapshot.filtered.isEmpty)
+                default: #expect(snapshot.filtered == matches.filter { $0 == parent })
+                }
+                for option in RepoFilter.allCases {
+                    #expect(snapshot.count(for: option) == expected[option]?.count)
+                }
+            }
+        }
+    }
+
+    @Test func emptyCatalogHasNoMatchesOrCounts() {
+        let snapshot = RepositoryDashboardSnapshot(
+            repositories: [], summaries: [:], filter: .all, searchText: ""
+        )
+        #expect(snapshot.filtered.isEmpty)
+        for option in RepoFilter.allCases {
+            #expect(snapshot.count(for: option) == 0)
+        }
+    }
+}

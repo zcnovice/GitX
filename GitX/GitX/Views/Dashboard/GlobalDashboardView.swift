@@ -13,44 +13,8 @@ struct GlobalDashboardView: View {
 
     var body: some View {
         @Bindable var bindableStore = store
-        let topLevel = store.topLevelRepositories
+        let snapshot = store.dashboardSnapshot
         let summaries = store.statusSummaries
-        let query = store.searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-
-        var dirtyCount = 0
-        var unpushedCount = 0
-        var missingCount = 0
-        var filtered: [SavedRepository] = []
-        filtered.reserveCapacity(topLevel.count)
-
-        for repo in topLevel {
-            let summary = summaries[repo.id]
-            let isMissing = summary?.isMissing == true
-            let isDirty = !isMissing && (summary?.totalDirtyCount ?? 0) > 0
-            let isUnpushed = !isMissing && (summary?.hasUnpushed ?? false)
-            if isMissing { missingCount += 1 }
-            if isDirty { dirtyCount += 1 }
-            if isUnpushed { unpushedCount += 1 }
-
-            let matchesFilter: Bool = {
-                switch store.activeFilter {
-                case .all: return true
-                case .dirty: return isDirty
-                case .unpushed: return isUnpushed
-                case .missing: return isMissing
-                }
-            }()
-            if matchesFilter && (query.isEmpty || repo.name.lowercased().contains(query) || repo.path.lowercased().contains(query)) {
-                filtered.append(repo)
-            }
-        }
-
-        let filterCounts: [RepoFilter: Int] = [
-            .all: topLevel.count,
-            .dirty: dirtyCount,
-            .unpushed: unpushedCount,
-            .missing: missingCount
-        ]
 
         return ScrollView {
             VStack(alignment: .leading, spacing: 18) {
@@ -87,9 +51,9 @@ struct GlobalDashboardView: View {
                                 Task { await store.fetchAllRepositories() }
                             }
 
-                            if missingCount > 0 {
+                            if snapshot.missingCount > 0 {
                                 heroActionButton(
-                                    title: lang.t("清理失效 (\(missingCount))", "Clean Missing (\(missingCount))"),
+                                    title: lang.t("清理失效 (\(snapshot.missingCount))", "Clean Missing (\(snapshot.missingCount))"),
                                     icon: "trash",
                                     highlighted: false
                                 ) {
@@ -120,18 +84,18 @@ struct GlobalDashboardView: View {
                     HStack(spacing: 12) {
                         HeroKPITile(
                             title: lang.t("全部仓库", "All Repositories"),
-                            value: "\(topLevel.count)",
-                            subtitle: missingCount > 0 ? lang.t("\(missingCount) 个失效", "\(missingCount) missing") : lang.t("全部正常", "All healthy")
+                            value: "\(snapshot.totalCount)",
+                            subtitle: snapshot.missingCount > 0 ? lang.t("\(snapshot.missingCount) 个失效", "\(snapshot.missingCount) missing") : lang.t("全部正常", "All healthy")
                         )
                         HeroKPITile(
                             title: lang.t("有未提交改动", "Uncommitted Changes"),
-                            value: "\(dirtyCount)",
-                            subtitle: dirtyCount > 0 ? lang.t("待整理提交", "Pending commit") : lang.t("工作区干净", "Clean working tree")
+                            value: "\(snapshot.dirtyCount)",
+                            subtitle: snapshot.dirtyCount > 0 ? lang.t("待整理提交", "Pending commit") : lang.t("工作区干净", "Clean working tree")
                         )
                         HeroKPITile(
                             title: lang.t("待推送提交", "Unpushed Commits"),
-                            value: "\(unpushedCount)",
-                            subtitle: unpushedCount > 0 ? lang.t("领先远端", "Ahead of remote") : lang.t("已同步", "Synced")
+                            value: "\(snapshot.unpushedCount)",
+                            subtitle: snapshot.unpushedCount > 0 ? lang.t("领先远端", "Ahead of remote") : lang.t("已同步", "Synced")
                         )
                         HeroKPITile(
                             title: lang.t("今日提交", "Commits Today"),
@@ -200,7 +164,7 @@ struct GlobalDashboardView: View {
                     GlassPillSegmentedControl(
                         options: RepoFilter.allCases,
                         selection: $bindableStore.activeFilter,
-                        label: { "\($0.title(in: lang)) (\(filterCounts[$0] ?? 0))" }
+                        label: { "\($0.title(in: lang)) (\(snapshot.count(for: $0)))" }
                     )
 
                     Spacer()
@@ -248,9 +212,9 @@ struct GlobalDashboardView: View {
                 }
 
                 // Repository Cards or Compact List
-                if topLevel.isEmpty {
+                if snapshot.totalCount == 0 {
                     emptyOnboardingCard
-                } else if filtered.isEmpty {
+                } else if snapshot.filtered.isEmpty {
                     Text(lang.t("当前筛选条件下没有匹配的仓库", "No repositories match the current filter"))
                         .font(.system(size: 13))
                         .foregroundStyle(.secondary)
@@ -258,7 +222,7 @@ struct GlobalDashboardView: View {
                         .glassCard(shadowStyle: .lightweight())
                 } else if store.settings.showCompactDashboard {
                     LazyVStack(spacing: 8) {
-                        ForEach(filtered) { repo in
+                        ForEach(snapshot.filtered) { repo in
                             DashboardCompactRepoRow(
                                 repo: repo,
                                 summary: summaries[repo.id],
@@ -270,7 +234,7 @@ struct GlobalDashboardView: View {
                     .glassCard(cornerRadius: 20, padding: 10, shadowStyle: .lightweight())
                 } else {
                     LazyVGrid(columns: columns, spacing: 14) {
-                        ForEach(filtered) { repo in
+                        ForEach(snapshot.filtered) { repo in
                             DashboardRepoCardView(
                                 repo: repo,
                                 summary: summaries[repo.id],

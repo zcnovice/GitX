@@ -146,12 +146,13 @@ struct SidebarView: View {
             .padding(.bottom, 10)
 
             // Pinned quick-navigation cards (always visible above scroll area)
+            let dirtyCount = store.dirtyCount
             HStack(spacing: 8) {
                 quickNavCard(
                     title: lang.t("全局总览", "Overview"),
                     icon: "square.grid.2x2.fill",
                     tint: Color(hex: 0x4A8EF7),
-                    badge: store.dirtyCount > 0 ? "\(store.dirtyCount)" : nil,
+                    badge: dirtyCount > 0 ? "\(dirtyCount)" : nil,
                     isSelected: session.selectedDestination == .dashboard
                 ) {
                     session.selectedDestination = .dashboard
