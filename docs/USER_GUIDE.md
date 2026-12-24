@@ -143,14 +143,22 @@
 
 ### 4.1 环境要求与安装（`v0.1.0`）
 
-- **系统要求**：macOS 15.5 及以上，系统已安装 `git`（装过 Xcode 或 Command Line Tools 就会自带）。
+- **系统要求**：macOS 15.5 及以上（支持 Apple Silicon 与 Intel 架构），系统已安装 `git`（装过 Xcode 或 Command Line Tools 就会自带）。
 - **安装步骤**：
-  1. 下载最新的 `GitX-v*.dmg`，双击打开后把 **GitX.app** 拖进 **应用程序（`/Applications`）** 文件夹。
+  1. 前往 GitHub Releases 按芯片架构下载对应的 `.dmg`：
+     - **Apple Silicon（M 系列芯片）**：`GitX-v*-arm64.dmg`（`v0.2.0` 为 `GitX-v0.2.0.dmg`）或 `GitX-v*-universal.dmg`
+     - **Intel（`x86_64` 芯片）**：`GitX-v*-x86_64.dmg`（`v0.2.0` 为 `GitX-v0.2.0-x86_64.dmg`）或 `GitX-v*-universal.dmg`
+     - 双击打开后把 **GitX.app** 拖进 **应用程序（`/Applications`）** 文件夹。
   2. 如果首次打开弹出“无法验证开发者”或“应用已损坏”，不用慌——这是因为开源安装包未做苹果付费公证。打开终端复制运行下面这一行即可解除限制：
      ```bash
      xattr -cr /Applications/GitX.app
      ```
-  3. GitX 有意关闭了沙盒限制，因此可以**直接使用你本机原有的 SSH 密钥、GPG 签名、`~/.gitconfig`、Git Hooks 和 Git LFS**，不需要重新配置。
+  3. 如需确认已安装应用的实际芯片架构，可在终端运行：
+     ```bash
+     lipo -info /Applications/GitX.app/Contents/MacOS/GitX
+     ```
+     输出为 `arm64`（Apple Silicon）、`x86_64`（Intel）或 `x86_64 arm64`（Universal 通用包）。
+  4. GitX 有意关闭了沙盒限制，因此可以**直接使用你本机原有的 SSH 密钥、GPG 签名、`~/.gitconfig`、Git Hooks 和 Git LFS**，不需要重新配置。
 
 ### 4.2 一键迁移 Sourcetree 仓库与分组（`v0.1.0`）
 

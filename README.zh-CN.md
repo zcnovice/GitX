@@ -219,13 +219,15 @@ GitX 目前已完整覆盖 macOS 日常 Git 开发与协作的 **6 大核心模�
 
 ### 环境要求
 
-- **macOS 15.5** 及以上版本（同时支持 Apple Silicon 与 Intel Universal 双架构）
+- **macOS 15.5** 及以上版本（支持 Apple Silicon 与 Intel 架构）
 - 系统已安装 `git`（随 Xcode Command Line Tools 自动提供）
 - **Xcode 16+**（仅在从源码编译时需要）
 
 ### 方式一：下载安装包（推荐）
 
-1. 前往 [GitHub Releases](https://github.com/zcnovice/GitX/releases) 下载最新版本的 `GitX-v*.dmg`。
+1. 前往 [GitHub Releases](https://github.com/zcnovice/GitX/releases) 按你的 Mac 芯片架构下载对应的 `.dmg`：
+   - **Apple Silicon（M 系列芯片）**：`GitX-v*-arm64.dmg`（`v0.2.0` 为 `GitX-v0.2.0.dmg`）或 `GitX-v*-universal.dmg`
+   - **Intel（`x86_64` 芯片）**：`GitX-v*-x86_64.dmg`（`v0.2.0` 为 `GitX-v0.2.0-x86_64.dmg`）或 `GitX-v*-universal.dmg`
 2. 打开 `.dmg`，将 **GitX.app** 拖入 `/Applications`（应用程序）目录。
 3. 由于开源安装包可能未经过苹果开发者账号公证（Notarization），首次打开若系统提示“无法验证开发者”或“应用已损坏”，在终端执行以下命令解除隔离属性即可正常打开：
 
@@ -233,7 +235,15 @@ GitX 目前已完整覆盖 macOS 日常 Git 开发与协作的 **6 大核心模�
 xattr -cr /Applications/GitX.app
 ```
 
-4. 安装到 `/Applications` 后，后续新版本可直接在应用内通过 **GitX → 检查更新...** 或 **设置 → 软件更新** 一键检查、校验（SHA-256）并自动更新重启。
+4. 如需验证已安装应用的实际芯片架构，可执行：
+
+```bash
+lipo -info /Applications/GitX.app/Contents/MacOS/GitX
+```
+
+输出为 `arm64`（Apple Silicon）、`x86_64`（Intel）或 `x86_64 arm64`（Universal 通用包）。
+
+5. 安装到 `/Applications` 后，后续新版本可直接在应用内通过 **GitX → 检查更新...** 或 **设置 → 软件更新** 一键检查、校验（SHA-256）并自动更新重启。
 
 > **旧版升级提示**：若当前使用的是 `v0.1.2` 或 `v0.1.3`，建议先保存工作并完全退出 GitX，再将新 `.dmg` 中的 `GitX.app` 拖入「应用程序」完成升级，详情见 [CHANGELOG.md](CHANGELOG.md#014---2026-12-23)。
 

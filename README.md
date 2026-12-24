@@ -219,13 +219,15 @@ GitX covers everyday and advanced macOS Git workflows across **6 core pillars**:
 
 ### System Requirements
 
-- **macOS 15.5** or later (universal Apple Silicon & Intel binary)
+- **macOS 15.5** or later (Apple Silicon & Intel)
 - System `git` installed (pre-installed with Xcode Command Line Tools)
 - **Xcode 16+** (only required when building from source)
 
 ### Option 1: Install from GitHub Releases (Recommended)
 
-1. Download the latest `GitX-v*.dmg` from the [Releases](https://github.com/zcnovice/GitX/releases) page.
+1. Download the matching `.dmg` from the [Releases](https://github.com/zcnovice/GitX/releases) page based on your Mac architecture:
+   - **Apple Silicon (M-series)**: `GitX-v*-arm64.dmg` (for `v0.2.0`: `GitX-v0.2.0.dmg`) or `GitX-v*-universal.dmg`
+   - **Intel (`x86_64`)**: `GitX-v*-x86_64.dmg` (for `v0.2.0`: `GitX-v0.2.0-x86_64.dmg`) or `GitX-v*-universal.dmg`
 2. Open the `.dmg` and drag **GitX.app** into your `/Applications` folder.
 3. Because open-source builds may be distributed without Apple Developer ID notarization, if macOS displays *"cannot be verified"* or *"is damaged"* on first launch, remove the quarantine attribute and relaunch:
 
@@ -233,7 +235,15 @@ GitX covers everyday and advanced macOS Git workflows across **6 core pillars**:
 xattr -cr /Applications/GitX.app
 ```
 
-4. Once installed in `/Applications`, future releases can be checked, verified (SHA-256), and installed directly from inside GitX (**GitX → Check for Updates...** or **Settings → Software Updates**).
+4. To verify the binary architecture of an installed copy:
+
+```bash
+lipo -info /Applications/GitX.app/Contents/MacOS/GitX
+```
+
+Output shows `arm64` (Apple Silicon), `x86_64` (Intel), or `x86_64 arm64` (Universal).
+
+5. Once installed in `/Applications`, future releases can be checked, verified (SHA-256), and installed directly from inside GitX (**GitX → Check for Updates...** or **Settings → Software Updates**).
 
 > **Upgrade note**: If you are upgrading from `v0.1.2` or `v0.1.3`, save your work, quit GitX completely, then drag the new `GitX.app` from the DMG into Applications. See [CHANGELOG.md](CHANGELOG.md#014---2026-12-23) for details.
 
