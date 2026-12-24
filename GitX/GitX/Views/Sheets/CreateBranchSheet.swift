@@ -98,11 +98,17 @@ struct CreateBranchSheet: View {
                 Spacer()
             }
         } content: {
-            ScrollView {
-                fields.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+            VStack(alignment: .leading, spacing: 10) {
+                ScrollView {
+                    fields.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+                }
+                .frame(height: min(contentHeight, failure == nil ? 410 : 340))
+                .scrollBounceBehavior(.basedOnSize)
+                if let failure {
+                    Text(failure).font(.callout).foregroundStyle(.red).lineLimit(3)
+                        .fixedSize(horizontal: false, vertical: true).textSelection(.enabled).help(failure)
+                }
             }
-            .frame(height: min(contentHeight, 410))
-            .scrollBounceBehavior(.basedOnSize)
         } footer: {
             HStack {
                 if isSubmitting { ProgressView().controlSize(.small) }
@@ -129,6 +135,10 @@ struct CreateBranchSheet: View {
         .task(id: name) { await validateName() }
         .task(id: draft.kind == .commit ? input : nil) { await resolveCommit() }
         .onChange(of: draft.kind) { failure = nil }
+        .onChange(of: draft.commit) { failure = nil }
+        .onChange(of: draft.checkout) { failure = nil }
+        .onChange(of: draft.track) { failure = nil }
+        .onChange(of: draft.fetchBeforeCreating) { failure = nil }
     }
 
     private var fields: some View {
@@ -170,10 +180,6 @@ struct CreateBranchSheet: View {
             }
             .font(.callout).toggleStyle(.switch).controlSize(.small)
             .tint(GitXTheme.accentColor(for: model.repository.accentIndex))
-            if let failure {
-                Text(failure).font(.callout).foregroundStyle(.red)
-                    .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 2)

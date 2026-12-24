@@ -25,6 +25,11 @@ struct ExistingTrackingBranches: View {
                     Button(lang.t("使用其他名称", "Use another name")) { name = "" }
                         .buttonStyle(.link)
                 }
+                if locals.contains(where: { $0.upstreamRef != nil && $0.upstreamRef != remote.fullRef }) {
+                    Text(lang.t("同名分支已跟踪其他上游，切换会保留原跟踪关系。",
+                                "The same-name branch tracks another upstream. Switching keeps that upstream."))
+                        .font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                }
                 ScrollView {
                     VStack(spacing: 6) {
                         ForEach(locals) { local in
