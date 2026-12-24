@@ -27,8 +27,7 @@ struct RepoRefDrawerView: View {
                     isExpanded: $localExpanded,
                     addHelp: lang.t("新建分支", "New Branch")
                 ) {
-                    model.branchStartPoint = nil
-                    model.showCreateBranchSheet = true
+                    model.openCreateBranchSheet()
                 } content: {
                     ForEach(model.localBranches) { branch in
                         branchRow(branch)
@@ -258,6 +257,11 @@ struct RepoRefDrawerView: View {
                     Task { await model.mergeBranch(branch.name) }
                 }
             } else if !branch.isCurrent {
+                if branch.isRemote {
+                    Button(lang.t("基于远程分支新建并跟踪…", "New Tracking Branch…"), systemImage: "plus.circle") {
+                        model.openCreateBranchSheet(from: .remote(branch))
+                    }
+                }
                 Button(lang.t("切换到此分支", "Checkout Branch"), systemImage: "arrow.triangle.branch") {
                     Task { await model.checkoutBranch(branch.name) }
                 }
@@ -277,8 +281,7 @@ struct RepoRefDrawerView: View {
                 }
             } else {
                 Button(lang.t("基于当前新建分支...", "New Branch from Here..."), systemImage: "plus.circle") {
-                    model.branchStartPoint = nil
-                    model.showCreateBranchSheet = true
+                    model.openCreateBranchSheet()
                 }
                 Button(lang.t("基于此分支新建工作树...", "New Worktree from Branch..."), systemImage: "plus.rectangle.on.rectangle") {
                     model.worktreeStartPoint = nil

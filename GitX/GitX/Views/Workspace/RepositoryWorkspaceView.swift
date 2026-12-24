@@ -251,8 +251,7 @@ struct RepositoryWorkspaceView: View {
                                 }
                                 Divider()
                                 Button {
-                                    model.branchStartPoint = nil
-                                    model.showCreateBranchSheet = true
+                                    model.openCreateBranchSheet()
                                 } label: {
                                     Label(lang.t("新建分支...", "New Branch..."), systemImage: "plus")
                                 }
@@ -363,8 +362,7 @@ struct RepositoryWorkspaceView: View {
                             iconOnly: iconOnlySecondaryActions,
                             disabled: model.isBusy
                         ) {
-                            model.branchStartPoint = nil
-                            model.showCreateBranchSheet = true
+                            model.openCreateBranchSheet()
                         }
                     }
                     .padding(3)

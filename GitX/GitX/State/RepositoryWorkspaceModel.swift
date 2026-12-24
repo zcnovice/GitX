@@ -229,7 +229,7 @@ final class RepositoryWorkspaceModel {
 
     // Sheets
     var showCreateBranchSheet: Bool = false
-    var branchStartPoint: String?
+    private(set) var branchCreationSource: BranchCreationSource = .current
     var showSaveStashSheet: Bool = false
     var showCreateTagSheet: Bool = false
     var tagTargetHash: String?
@@ -2809,9 +2809,14 @@ final class RepositoryWorkspaceModel {
         }
     }
 
-    func createBranch(name: String, startPoint: String?, checkout: Bool) async {
+    func openCreateBranchSheet(from source: BranchCreationSource = .current) {
+        branchCreationSource = source
+        showCreateBranchSheet = true
+    }
+
+    func createBranch(name: String, source: BranchCreationSource, checkout: Bool) async {
         await performAction(L10n.t("创建分支 \(name)", "Create branch \(name)")) {
-            try await GitService.createBranch(at: self.repository.path, name: name, startPoint: startPoint, checkout: checkout)
+            try await GitService.createBranch(at: self.repository.path, name: name, source: source, checkout: checkout)
             await self.loadBranchesAndMeta(force: true)
             if self.historyLoadedOnce { await self.loadHistory(reset: true) }
         }

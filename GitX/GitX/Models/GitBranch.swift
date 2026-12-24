@@ -4,6 +4,7 @@ struct GitBranch: Identifiable, Hashable, Sendable {
     var id: String { "\(isRemote ? "remote" : "local"):\(name)" }
     let name: String
     let shortName: String
+    let fullRef: String
     let isRemote: Bool
     let isCurrent: Bool
     let upstream: String?
@@ -12,6 +13,18 @@ struct GitBranch: Identifiable, Hashable, Sendable {
     let lastCommitHash: String
     let lastCommitSubject: String
     let lastCommitDate: Date?
+}
+
+enum BranchCreationSource {
+    case current
+    case commit(String)
+    case remote(GitBranch)
+
+    var suggestedName: String {
+        guard case .remote(let branch) = self else { return "" }
+        return branch.fullRef.dropFirst("refs/remotes/".count)
+            .split(separator: "/", maxSplits: 1).dropFirst().first.map(String.init) ?? ""
+    }
 }
 
 struct GitTag: Identifiable, Hashable, Sendable {

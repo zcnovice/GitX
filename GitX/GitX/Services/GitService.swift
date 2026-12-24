@@ -972,6 +972,7 @@ enum GitService {
             list.append(GitBranch(
                 name: shortName,
                 shortName: shortName,
+                fullRef: fullRef,
                 isRemote: isRemote,
                 isCurrent: isCurrent,
                 upstream: upstream,
@@ -1007,10 +1008,17 @@ enum GitService {
         try await GitRunner.shared.run(args: ["checkout", name], in: path)
     }
 
-    static func createBranch(at path: String, name: String, startPoint: String? = nil, checkout: Bool = true) async throws {
-        var args = checkout ? ["checkout", "-b", name] : ["branch", name]
-        if let startPoint, !startPoint.isEmpty {
-            args.append(startPoint)
+    static func createBranch(at path: String, name: String, source: BranchCreationSource = .current, checkout: Bool = true) async throws {
+        let args: [String]
+        switch source {
+        case .current:
+            args = checkout ? ["checkout", "-b", name] : ["branch", name]
+        case .commit(let hash):
+            args = checkout ? ["checkout", "-b", name, hash] : ["branch", name, hash]
+        case .remote(let branch):
+            args = checkout
+                ? ["checkout", "--track", "-b", name, branch.fullRef]
+                : ["branch", "--track", "--", name, branch.fullRef]
         }
         try await GitRunner.shared.run(args: args, in: path)
     }
