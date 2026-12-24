@@ -538,6 +538,42 @@ try
         && bashSpec.Arguments.SequenceEqual([$"--cd={cleanRoot}"])
         && pwshSpec.Arguments.SequenceEqual(["-NoExit", "-WorkingDirectory", cleanRoot]),
         "external app launch specs build safe arguments for editors and terminals");
+    var sampleMd = """
+        ## GitX v0.2.0
+
+        本版本包含 **macOS** 与 `Windows` 升级，详见 [Release](https://github.com/zcnovice/GitX/releases)。
+
+        > **提示**：早期版本请随时反馈。
+
+        ### 更新列表
+
+        - **AI 配置**：支持 `/models` 拉取
+          - 二级缩进项
+        1. 第一步
+
+        ```bash
+        git push origin main
+        ```
+
+        ---
+        """;
+    var mdBlocks = ReleaseNotes.Parse(sampleMd, "0.2.0");
+    Check(mdBlocks.Length == 8
+        && mdBlocks[0].Kind == ReleaseNoteBlockKind.Paragraph
+        && mdBlocks[0].Spans.Any(s => s.Bold && s.Text == "macOS")
+        && mdBlocks[0].Spans.Any(s => s.Code && s.Text == "Windows")
+        && mdBlocks[0].Spans.Any(s => s.LinkUrl == "https://github.com/zcnovice/GitX/releases")
+        && mdBlocks[1].Kind == ReleaseNoteBlockKind.Quote
+        && mdBlocks[2].Kind == ReleaseNoteBlockKind.Heading && mdBlocks[2].Level == 3
+        && mdBlocks[3].Kind == ReleaseNoteBlockKind.ListItem && mdBlocks[3].Level == 0
+        && mdBlocks[4].Kind == ReleaseNoteBlockKind.ListItem && mdBlocks[4].Level == 1
+        && mdBlocks[5].Kind == ReleaseNoteBlockKind.ListItem && mdBlocks[5].Marker == "1."
+        && mdBlocks[6].Kind == ReleaseNoteBlockKind.CodeBlock && mdBlocks[6].RawText == "git push origin main"
+        && mdBlocks[7].Kind == ReleaseNoteBlockKind.Divider,
+        "release notes parser strips duplicate title and parses headings, quotes, lists, code and links");
+    var unsafeSpans = ReleaseNotes.ParseInline("[bad](javascript:alert(1)) **unclosed `code");
+    Check(unsafeSpans.All(s => s.LinkUrl == null) && unsafeSpans.Any(s => s.Text.Contains("**unclosed")),
+        "release notes parser blocks unsafe link schemes and preserves unclosed markers");
     using var cancelled = new CancellationTokenSource();
     cancelled.Cancel();
     try { await repo.History(cancelled.Token); throw new Exception("Expected cancellation"); }
