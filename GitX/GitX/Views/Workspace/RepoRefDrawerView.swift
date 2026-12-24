@@ -408,15 +408,7 @@ struct RepoRefDrawerView: View {
                         NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: worktree.path)])
                     }
                 )))
-                entries.append(.action(GlassMenuAction(
-                    title: lang.t("在终端中打开", "Open in Terminal"),
-                    icon: "terminal",
-                    tint: Color(hex: 0x64748B),
-                    action: {
-                        let terminalURL = URL(fileURLWithPath: "/System/Applications/Utilities/Terminal.app")
-                        NSWorkspace.shared.open([URL(fileURLWithPath: worktree.path)], withApplicationAt: terminalURL, configuration: NSWorkspace.OpenConfiguration())
-                    }
-                )))
+                entries += RepositoryExternalAppActions.glassEntries(path: worktree.path, store: store, lang: lang)
             }
             entries.append(.action(GlassMenuAction(
                 title: lang.t("复制路径", "Copy Path"),

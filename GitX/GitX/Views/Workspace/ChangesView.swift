@@ -1405,6 +1405,20 @@ private struct CommitComposerView: View {
                 }
                 Spacer()
                 Button {
+                    model.clearCommitMessage()
+                    isSummaryFocused = true
+                } label: {
+                    Label(lang.t("清空", "Clear"), systemImage: "xmark.circle")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .lineLimit(1)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3.5)
+                        .background(GitXTheme.subtleFill(scheme: scheme), in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .disabled(model.isGeneratingAI || model.isBusy || (model.commitSummary.isEmpty && model.commitBody.isEmpty))
+                .help(lang.t("清空提交标题和正文", "Clear commit summary and body"))
+                Button {
                     Task { await model.generateCommitMessageWithAI() }
                 } label: {
                     HStack(spacing: 4) {

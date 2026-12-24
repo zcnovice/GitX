@@ -721,9 +721,7 @@ struct SidebarView: View {
                 Button(lang.t("在 Finder 中显示", "Reveal in Finder")) {
                     store.openInFinder(repo)
                 }
-                Button(lang.t("在终端中打开", "Open in Terminal")) {
-                    store.openInTerminal(repo)
-                }
+                RepositoryExternalAppActions(path: repo.path)
                 if !store.groups.isEmpty {
                     Menu(lang.t("移动到分组", "Move to Group")) {
                         Button(lang.t("未分组", "Ungrouped")) { store.moveRepository(repo.id, toGroup: nil) }
@@ -815,9 +813,7 @@ struct SidebarView: View {
             Button(lang.t("在 Finder 中显示", "Reveal in Finder")) {
                 store.openInFinder(child)
             }
-            Button(lang.t("在终端中打开", "Open in Terminal")) {
-                store.openInTerminal(child)
-            }
+            RepositoryExternalAppActions(path: child.path)
             Divider()
             Button(lang.t("从侧边栏隐藏（不删除目录）", "Hide from Sidebar (Keep Directory)")) {
                 store.removeRepository(child.id)

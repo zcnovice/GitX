@@ -596,13 +596,15 @@ struct BranchesStashesView: View {
                         revealWorktreeInFinder(worktree)
                     }
 
-                    GlassCircleIconButton(
-                        symbol: "terminal",
-                        size: 26,
-                        iconSize: 11,
-                        help: lang.t("在终端中打开", "Open in Terminal")
-                    ) {
-                        openWorktreeInTerminal(worktree)
+                    if store.installedRepositoryApps.contains(where: { $0.app == .terminal }) {
+                        GlassCircleIconButton(
+                            symbol: "terminal",
+                            size: 26,
+                            iconSize: 11,
+                            help: lang.t("在终端中打开", "Open in Terminal")
+                        ) {
+                            store.openDirectory(worktree.path, in: .terminal)
+                        }
                     }
                 }
 
@@ -662,12 +664,7 @@ struct BranchesStashesView: View {
                 tint: Color(hex: 0x64748B),
                 action: { revealWorktreeInFinder(worktree) }
             )))
-            entries.append(.action(GlassMenuAction(
-                title: lang.t("在终端中打开", "Open in Terminal"),
-                icon: "terminal",
-                tint: Color(hex: 0x64748B),
-                action: { openWorktreeInTerminal(worktree) }
-            )))
+            entries += RepositoryExternalAppActions.glassEntries(path: worktree.path, store: store, lang: lang)
         }
 
         entries.append(.action(GlassMenuAction(
@@ -745,15 +742,6 @@ struct BranchesStashesView: View {
             return
         }
         NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: worktree.path)])
-    }
-
-    private func openWorktreeInTerminal(_ worktree: GitWorktree) {
-        guard FileManager.default.fileExists(atPath: worktree.path) else {
-            store.showToast(lang.t("本地目录不存在：\(worktree.path)", "Directory does not exist: \(worktree.path)"), isError: true)
-            return
-        }
-        let terminalURL = URL(fileURLWithPath: "/System/Applications/Utilities/Terminal.app")
-        NSWorkspace.shared.open([URL(fileURLWithPath: worktree.path)], withApplicationAt: terminalURL, configuration: NSWorkspace.OpenConfiguration())
     }
 
     private func promptMoveWorktree(_ worktree: GitWorktree) {

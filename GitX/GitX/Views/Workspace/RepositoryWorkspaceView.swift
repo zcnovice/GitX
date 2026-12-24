@@ -382,12 +382,26 @@ struct RepositoryWorkspaceView: View {
 
                     // Secondary Utility Icons Group
                     HStack(spacing: isCompact ? 0 : 1) {
-                        WorkspaceIconPillButton(symbol: "folder", compact: isCompact, help: lang.t("在 Finder 中显示", "Reveal in Finder")) {
-                            store.openInFinder(repository)
+                        Menu {
+                            Button {
+                                store.openInFinder(repository)
+                            } label: {
+                                Label(lang.t("在 Finder 中显示", "Reveal in Finder"), systemImage: "folder")
+                            }
+                            if !store.installedRepositoryApps.isEmpty {
+                                Divider()
+                                RepositoryExternalAppActions(path: repository.path)
+                            }
+                        } label: {
+                            Image(systemName: "arrow.up.right.square")
+                                .font(.system(size: isCompact ? 12 : 12.5, weight: .medium))
+                                .frame(width: isCompact ? 27 : 30, height: isCompact ? 28 : 30)
                         }
-                        WorkspaceIconPillButton(symbol: "terminal", compact: isCompact, help: lang.t("在终端中打开", "Open in Terminal")) {
-                            store.openInTerminal(repository)
-                        }
+                        .menuStyle(.borderlessButton)
+                        .menuIndicator(.hidden)
+                        .fixedSize()
+                        .accessibilityLabel(lang.t("打开仓库目录", "Open Repository Directory"))
+                        .help(lang.t("打开仓库目录", "Open Repository Directory"))
                         WorkspaceIconPillButton(symbol: "globe", compact: isCompact, help: lang.t("在浏览器打开远端", "Open Remote in Browser")) {
                             store.openRemoteInBrowser(repository)
                         }

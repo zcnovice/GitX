@@ -1377,6 +1377,14 @@ final class RepositoryWorkspaceModel {
         }
     }
 
+    func clearCommitMessage() {
+        commitSummary = ""
+        commitBody = ""
+        if changesViewMode == .changelists, let activeDraftChangeListId {
+            draftMessagesByChangeList[activeDraftChangeListId] = ("", "")
+        }
+    }
+
     func generateCommitMessageWithAI() async {
         guard let config = appStore?.settings.aiConfig else { return }
         if changesViewMode == .changelists && selectedFilesForChangeListCommit.isEmpty {
@@ -1662,8 +1670,7 @@ final class RepositoryWorkspaceModel {
 
         activeDraftChangeListId = target.id
 
-        if let saved = draftMessagesByChangeList[target.id],
-           (!saved.summary.isEmpty || !saved.body.isEmpty) {
+        if let saved = draftMessagesByChangeList[target.id] {
             commitSummary = saved.summary
             commitBody = saved.body
             return
@@ -1690,7 +1697,9 @@ final class RepositoryWorkspaceModel {
         let summary = commitSummary.trimmingCharacters(in: .whitespacesAndNewlines)
         let body = commitBody.trimmingCharacters(in: .whitespacesAndNewlines)
         if summary.isEmpty && body.isEmpty {
-            draftMessagesByChangeList.removeValue(forKey: listId)
+            if draftMessagesByChangeList[listId]?.summary != "" || draftMessagesByChangeList[listId]?.body != "" {
+                draftMessagesByChangeList.removeValue(forKey: listId)
+            }
         } else {
             draftMessagesByChangeList[listId] = (commitSummary, commitBody)
         }

@@ -405,9 +405,7 @@ private struct DashboardRepoCardView: View {
             Button(lang.t("在 Finder 中显示", "Reveal in Finder")) {
                 store.openInFinder(repo)
             }
-            Button(lang.t("在终端中打开", "Open in Terminal")) {
-                store.openInTerminal(repo)
-            }
+            RepositoryExternalAppActions(path: repo.path)
             Divider()
             Button(lang.t("从列表移除", "Remove from List"), role: .destructive) {
                 store.removeRepository(repo.id)
@@ -422,8 +420,10 @@ private struct DashboardRepoCardView: View {
                     quickIcon("folder", help: "Finder") {
                         store.openInFinder(repo)
                     }
-                    quickIcon("terminal", help: lang.t("终端", "Terminal")) {
-                        store.openInTerminal(repo)
+                    if store.installedRepositoryApps.contains(where: { $0.app == .terminal }) {
+                        quickIcon("terminal", help: lang.t("终端", "Terminal")) {
+                            store.openInTerminal(repo)
+                        }
                     }
                 }
                 .padding(4)

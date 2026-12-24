@@ -58,15 +58,6 @@ enum AIProviderPreset: String, CaseIterable, Codable, Identifiable, Sendable {
         case .custom: return "http://localhost:11434/v1"
         }
     }
-
-    var defaultModel: String {
-        switch self {
-        case .ollama: return "qwen2.5-coder:7b"
-        case .openai: return "gpt-4o-mini"
-        case .deepseek: return "deepseek-chat"
-        case .custom: return "qwen2.5-coder:7b"
-        }
-    }
 }
 
 struct AIConfig: Codable, Equatable, Sendable {
@@ -74,7 +65,7 @@ struct AIConfig: Codable, Equatable, Sendable {
     var preset: AIProviderPreset = .ollama
     var baseURL: String = AIProviderPreset.ollama.defaultBaseURL
     var apiKey: String = ""
-    var model: String = AIProviderPreset.ollama.defaultModel
+    var model: String = ""
     var systemPrompt: String = AIConfig.defaultSystemPrompt
 
     static let defaultSystemPrompt = """

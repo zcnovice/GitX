@@ -12,6 +12,16 @@ struct SettingsView: View {
     @State private var testResultText: String?
     @State private var testSucceeded = false
     @State private var isTestingAI = false
+    @State private var availableModels: [String] = []
+    @State private var isLoadingModels = false
+    @State private var modelListError: String?
+    @State private var modelRefresh = 0
+    @State private var needsModelRefresh = false
+
+    private var modelAccount: [String] {
+        [store.settings.aiConfig.baseURL, store.settings.aiConfig.apiKey]
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+    }
 
     private enum SettingsTab: String, CaseIterable, Identifiable {
         case general
@@ -96,6 +106,14 @@ struct SettingsView: View {
         .frame(width: 620, height: 520)
         .background(SettingsWindowConfigurator(themeMode: store.settings.themeMode))
         .animation(.spring(response: 0.28, dampingFraction: 0.86), value: selectedTab)
+        .onChange(of: modelAccount) { _, _ in
+            availableModels = []
+            modelListError = nil
+            needsModelRefresh = true
+            testResultText = nil
+            store.settings.aiConfig.model = ""
+            store.saveSettings()
+        }
         .task {
             gitPathText = await GitRunner.shared.gitPath ?? ""
             gitVersionText = await GitRunner.shared.versionString()
@@ -491,7 +509,6 @@ struct SettingsView: View {
                                 withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
                                     store.settings.aiConfig.preset = newPreset
                                     store.settings.aiConfig.baseURL = newPreset.defaultBaseURL
-                                    store.settings.aiConfig.model = newPreset.defaultModel
                                     store.saveSettings()
                                 }
                             }
@@ -512,13 +529,6 @@ struct SettingsView: View {
                             .onChange(of: store.settings.aiConfig.baseURL) { _, _ in store.saveSettings() }
                     }
 
-                    SettingsInputRow(label: lang.t("模型名称", "Model Name")) {
-                        TextField(store.settings.aiConfig.preset.defaultModel, text: $bindableStore.settings.aiConfig.model)
-                            .textFieldStyle(.plain)
-                            .font(.system(size: 12, design: .monospaced))
-                            .onChange(of: store.settings.aiConfig.model) { _, _ in store.saveSettings() }
-                    }
-
                     SettingsInputRow(label: "API Key") {
                         SecureField(
                             lang.t("Ollama 本地可留空", "Optional for local Ollama"),
@@ -528,6 +538,49 @@ struct SettingsView: View {
                         .font(.system(size: 12, design: .monospaced))
                         .onChange(of: store.settings.aiConfig.apiKey) { _, _ in store.saveSettings() }
                     }
+
+                    SettingsInputRow(label: lang.t("模型", "Model")) {
+                        HStack(spacing: 8) {
+                            Picker(lang.t("模型", "Model"), selection: Binding(
+                                get: { availableModels.contains(store.settings.aiConfig.model) ? store.settings.aiConfig.model : "" },
+                                set: { store.settings.aiConfig.model = $0 }
+                            )) {
+                                Text(lang.t("请选择模型", "Select a model")).tag("")
+                                ForEach(availableModels, id: \.self) { model in
+                                    Text(verbatim: model).tag(model)
+                                }
+                            }
+                            .labelsHidden()
+                            .pickerStyle(.menu)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .disabled(isLoadingModels || availableModels.isEmpty)
+                            .onChange(of: store.settings.aiConfig.model) { _, _ in
+                                testResultText = nil
+                                store.saveSettings()
+                            }
+
+                            if isLoadingModels {
+                                ProgressView().controlSize(.small)
+                            } else {
+                                Button {
+                                    needsModelRefresh = false
+                                    modelRefresh += 1
+                                } label: {
+                                    Label(lang.t("刷新模型", "Refresh models"), systemImage: "arrow.clockwise")
+                                        .labelStyle(.iconOnly)
+                                }
+                                .help(lang.t("刷新模型", "Refresh models"))
+                            }
+                        }
+                    }
+                }
+
+                if let modelListError {
+                    aiErrorDetails(modelListError)
+                } else if needsModelRefresh {
+                    Text(lang.t("配置已更改，请刷新模型列表。", "Configuration changed. Refresh the model list."))
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
                 }
 
                 cardDivider
@@ -551,18 +604,21 @@ struct SettingsView: View {
                         }
                     }
                     .buttonStyle(GlassPrimaryButtonStyle(accentIndex: 5, size: .regular))
-                    .disabled(isTestingAI)
+                    .disabled(isTestingAI || isLoadingModels || !availableModels.contains(store.settings.aiConfig.model))
 
-                    if let testResultText {
+                    if testSucceeded, let testResultText {
                         StatusBadgePill(
                             text: testResultText,
-                            icon: testSucceeded ? "checkmark.circle.fill" : "exclamationmark.triangle.fill",
-                            tint: testSucceeded ? Color(hex: 0x10B981) : Color(hex: 0xEF4444)
+                            icon: "checkmark.circle.fill",
+                            tint: Color(hex: 0x10B981)
                         )
-                        .lineLimit(2)
                     }
 
                     Spacer()
+                }
+
+                if !testSucceeded, let testResultText {
+                    aiErrorDetails(testResultText)
                 }
             }
             .glassCard(cornerRadius: 18, padding: 16)
@@ -601,9 +657,55 @@ struct SettingsView: View {
             }
             .glassCard(cornerRadius: 18, padding: 16)
         }
+        .task(id: modelAccount + [String(modelRefresh)]) {
+            await loadModels()
+        }
     }
 
     // MARK: - Helpers
+
+    private func aiErrorDetails(_ message: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .accessibilityHidden(true)
+            Text(verbatim: message)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+        }
+        .font(.system(size: 12, weight: .medium))
+        .foregroundStyle(Color(hex: 0xEF4444))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(10)
+        .background(Color(hex: 0xEF4444).opacity(0.13), in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    private func loadModels() async {
+        isLoadingModels = false
+        guard !Task.isCancelled, !needsModelRefresh else { return }
+        let account = modelAccount
+        let config = store.settings.aiConfig
+        isLoadingModels = true
+        modelListError = nil
+        defer {
+            if !Task.isCancelled, account == modelAccount { isLoadingModels = false }
+        }
+        do {
+            let models = try await AICommitService.listModels(config: config)
+            guard !Task.isCancelled, account == modelAccount else { return }
+            availableModels = models
+            if !models.contains(store.settings.aiConfig.model) {
+                store.settings.aiConfig.model = ""
+                store.saveSettings()
+            }
+            if models.isEmpty {
+                modelListError = lang.t("当前账号未返回可选模型。", "No models were returned for this account.")
+            }
+        } catch {
+            guard !Task.isCancelled, account == modelAccount else { return }
+            availableModels = []
+            modelListError = lang.t("加载模型失败：\(error.localizedDescription)", "Failed to load models: \(error.localizedDescription)")
+        }
+    }
 
     private var cardDivider: some View {
         Rectangle()
@@ -629,15 +731,18 @@ struct SettingsView: View {
     }
 
     private func testAIConnection() async {
+        let config = store.settings.aiConfig
         isTestingAI = true
         testResultText = nil
         testSucceeded = false
         defer { isTestingAI = false }
         do {
-            let reply = try await AICommitService.testConnection(config: store.settings.aiConfig)
+            let reply = try await AICommitService.testConnection(config: config)
+            guard config == store.settings.aiConfig else { return }
             testSucceeded = true
             testResultText = lang.t("连接成功：\(reply.prefix(40))", "Connected: \(reply.prefix(40))")
         } catch {
+            guard config == store.settings.aiConfig else { return }
             testSucceeded = false
             testResultText = lang.t("失败：\(error.localizedDescription)", "Failed: \(error.localizedDescription)")
         }

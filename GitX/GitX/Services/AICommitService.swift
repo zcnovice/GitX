@@ -3,6 +3,7 @@ import Foundation
 enum AICommitError: LocalizedError {
     case disabled
     case invalidEndpoint
+    case missingModel
     case emptyDiff
     case apiError(String)
 
@@ -10,6 +11,7 @@ enum AICommitError: LocalizedError {
         switch self {
         case .disabled: return L10n.t("尚未启用 AI 提交信息助手，请在设置中开启并配置接口。", "AI Commit Assistant is disabled. Enable and configure it in Settings.")
         case .invalidEndpoint: return L10n.t("AI 接口地址无效，请检查设置中的 Base URL。", "Invalid AI endpoint URL. Check Base URL in Settings.")
+        case .missingModel: return L10n.t("请先在 AI 助手设置中选择模型。", "Select a model in AI Assistant settings first.")
         case .emptyDiff: return L10n.t("当前没有已暂存（Staged）的改动可用于生成提交信息。", "No staged changes available to generate a commit message.")
         case let .apiError(msg): return msg
         }
@@ -17,6 +19,17 @@ enum AICommitError: LocalizedError {
 }
 
 enum AICommitService {
+    static func listModels(config: AIConfig, session: URLSession = .shared) async throws -> [String] {
+        let request = try makeRequest(config: config, resource: "/models")
+        let (data, statusCode) = try await response(for: request, session: session)
+        let json = try responseObject(from: data, statusCode: statusCode, apiKey: authorizationKey(config))
+        guard let models = json["data"] as? [[String: Any]],
+              models.allSatisfy({ ($0["id"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false }) else {
+            throw AICommitError.apiError(L10n.t("接口未返回有效的模型列表。", "The API did not return a valid model list."))
+        }
+        return Set(models.compactMap { $0["id"] as? String }).sorted()
+    }
+
     static func generateCommitMessage(diff: String, config: AIConfig) async throws -> String {
         guard config.isEnabled else { throw AICommitError.disabled }
         let trimmedDiff = diff.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -43,20 +56,10 @@ enum AICommitService {
         systemPrompt: String,
         userPrompt: String
     ) async throws -> String {
-        var base = config.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        if base.hasSuffix("/") { base.removeLast() }
-        let endpointString = base.hasSuffix("/chat/completions") ? base : "\(base)/chat/completions"
-        guard let url = URL(string: endpointString) else {
-            throw AICommitError.invalidEndpoint
-        }
-
-        var request = URLRequest(url: url)
+        guard !config.model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw AICommitError.missingModel }
+        var request = try makeRequest(config: config, resource: "/chat/completions")
         request.httpMethod = "POST"
-        request.timeoutInterval = 30
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        if !config.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            request.setValue("Bearer \(config.apiKey.trimmingCharacters(in: .whitespacesAndNewlines))", forHTTPHeaderField: "Authorization")
-        }
 
         let body: [String: Any] = [
             "model": config.model,
@@ -68,36 +71,52 @@ enum AICommitService {
         ]
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
 
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, statusCode) = try await response(for: request, session: .shared)
+        return try parseContent(from: data, statusCode: statusCode, apiKey: authorizationKey(config))
+    }
+
+    private static func authorizationKey(_ config: AIConfig) -> String {
+        config.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func makeRequest(config: AIConfig, resource: String) throws -> URLRequest {
+        let base = config.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard var components = URLComponents(string: base),
+              let scheme = components.scheme?.lowercased(), ["http", "https"].contains(scheme),
+              let host = components.host, !host.isEmpty,
+              components.user == nil, components.password == nil else {
+            throw AICommitError.invalidEndpoint
+        }
+        var path = components.percentEncodedPath
+        while path.hasSuffix("/") { path.removeLast() }
+        if path.hasSuffix("/chat/completions") {
+            path.removeLast("/chat/completions".count)
+        }
+        components.percentEncodedPath = path + resource
+        components.fragment = nil
+        guard let url = components.url else { throw AICommitError.invalidEndpoint }
+
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
+        let key = authorizationKey(config)
+        if !key.isEmpty {
+            request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        }
+        return request
+    }
+
+    private static func response(for request: URLRequest, session: URLSession) async throws -> (Data, Int) {
+        let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else {
             throw AICommitError.apiError(L10n.t("未收到有效的 HTTP 响应", "No valid HTTP response received"))
         }
-        guard (200...299).contains(http.statusCode) else {
-            let text = String(data: data, encoding: .utf8) ?? ""
-            throw AICommitError.apiError(L10n.t("接口返回错误 \(http.statusCode)：\(text.prefix(200))", "API error \(http.statusCode): \(text.prefix(200))"))
-        }
-
-        return try parseContent(from: data)
+        return (data, http.statusCode)
     }
 
     /// 解析 /chat/completions 响应内容。
     /// 标准 OpenAI 格式直接取顶层 choices；部分代理网关会把完整响应包在
     /// `{ "body": {...}, "headers": {...}, "status_code": 200 }` 外壳里，这里做兼容解包。
-    static func parseContent(from data: Data) throws -> String {
-        guard let raw = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw AICommitError.apiError(L10n.t("无法解析模型返回内容", "Failed to parse model response"))
-        }
-
-        var json = raw
-        if json["choices"] == nil, let body = json["body"] as? [String: Any] {
-            if let statusCode = json["status_code"] as? Int, !(200...299).contains(statusCode) {
-                let text = (try? JSONSerialization.data(withJSONObject: body))
-                    .flatMap { String(data: $0, encoding: .utf8) } ?? ""
-                throw AICommitError.apiError(L10n.t("接口返回错误 \(statusCode)：\(text.prefix(200))", "API error \(statusCode): \(text.prefix(200))"))
-            }
-            json = body
-        }
-
+    static func parseContent(from data: Data, statusCode: Int = 200, apiKey: String = "") throws -> String {
+        let json = try responseObject(from: data, statusCode: statusCode, apiKey: apiKey)
         guard let choices = json["choices"] as? [[String: Any]],
               let first = choices.first,
               let message = first["message"] as? [String: Any],
@@ -108,5 +127,40 @@ enum AICommitService {
         return content
             .replacingOccurrences(of: "```", with: "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func responseObject(from data: Data, statusCode: Int, apiKey: String) throws -> [String: Any] {
+        guard (200...299).contains(statusCode) else {
+            throw responseError(statusCode: statusCode, body: String(decoding: data, as: UTF8.self), apiKey: apiKey)
+        }
+
+        guard let raw = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw AICommitError.apiError(L10n.t("无法解析模型返回内容", "Failed to parse model response"))
+        }
+
+        if let statusCode = raw["status_code"] as? Int, !(200...299).contains(statusCode) {
+            let details: String
+            if let body = raw["body"] as? [String: Any],
+               let bodyData = try? JSONSerialization.data(withJSONObject: body, options: [.withoutEscapingSlashes]) {
+                details = String(decoding: bodyData, as: UTF8.self)
+            } else if let body = raw["body"] as? String {
+                details = body
+            } else {
+                details = ""
+            }
+            throw responseError(statusCode: statusCode, body: details, apiKey: apiKey)
+        }
+        if raw["choices"] == nil, raw["data"] == nil, let body = raw["body"] as? [String: Any] {
+            return body
+        }
+        return raw
+    }
+
+    private static func responseError(statusCode: Int, body: String, apiKey: String) -> AICommitError {
+        let summary = L10n.t("接口返回错误 \(statusCode)", "API error \(statusCode)")
+        guard !body.isEmpty else { return .apiError(summary) }
+
+        let details = apiKey.isEmpty ? body : body.replacingOccurrences(of: apiKey, with: "[REDACTED]")
+        return .apiError("\(summary)\n\(details)")
     }
 }

@@ -43,6 +43,7 @@ final class AppStore {
     var searchText: String = ""
     var activeFilter: RepoFilter = .all
     var settings: AppSettings = AppSettings()
+    private(set) var installedRepositoryApps = RepositoryExternalApp.installed { $0.applicationURL }
 
     // Multi-window session management
     let primarySession: WindowSession
@@ -119,8 +120,10 @@ final class AppStore {
                 queue: .main
             ) { [weak self] _ in
                 Task { @MainActor [weak self] in
-                    guard let self, self.settings.autoRefreshEnabled else { return }
-                    self.handleAppDidBecomeActive()
+                    guard let self else { return }
+                    let apps = RepositoryExternalApp.installed { $0.applicationURL }
+                    if self.installedRepositoryApps != apps { self.installedRepositoryApps = apps }
+                    if self.settings.autoRefreshEnabled { self.handleAppDidBecomeActive() }
                 }
             }
         }
@@ -1374,13 +1377,33 @@ final class AppStore {
     }
 
     func openInTerminal(_ repo: SavedRepository) {
-        guard FileManager.default.fileExists(atPath: repo.path) else {
-            showToast(L10n.t("本地目录不存在：\(repo.path)", "Directory does not exist: \(repo.path)"), isError: true)
+        openDirectory(repo.path, in: .terminal)
+    }
+
+    func openDirectory(_ path: String, in app: RepositoryExternalApp) {
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory), isDirectory.boolValue else {
+            showToast(L10n.t("本地目录不存在：\(path)", "Directory does not exist: \(path)"), isError: true)
             return
         }
-        let terminalURL = URL(fileURLWithPath: "/System/Applications/Utilities/Terminal.app")
-        let config = NSWorkspace.OpenConfiguration()
-        NSWorkspace.shared.open([URL(fileURLWithPath: repo.path)], withApplicationAt: terminalURL, configuration: config)
+        let applicationURL = app.applicationURL
+        let name = app.name(for: applicationURL)
+        guard let applicationURL else {
+            installedRepositoryApps = RepositoryExternalApp.installed { $0.applicationURL }
+            showToast(L10n.t("未找到 \(name)，请先安装。", "\(name) was not found. Install it first."), isError: true)
+            return
+        }
+        Task {
+            do {
+                _ = try await NSWorkspace.shared.open(
+                    [URL(fileURLWithPath: path, isDirectory: true)],
+                    withApplicationAt: applicationURL,
+                    configuration: NSWorkspace.OpenConfiguration()
+                )
+            } catch {
+                showToast(L10n.t("无法在 \(name) 中打开：\(error.localizedDescription)", "Could not open in \(name): \(error.localizedDescription)"), isError: true)
+            }
+        }
     }
 
     func openRemoteInBrowser(_ repo: SavedRepository) {

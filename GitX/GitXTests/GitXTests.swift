@@ -1193,6 +1193,21 @@ struct ChangeListTests {
         #expect(model.selectedCommitChangeList?.name == "需求二")
         #expect(model.commitSummary == "fix(config): 调整配置")
         #expect(model.commitBody == "详细说明")
+
+        let secondFeatureSection = try #require(model.changeListSections.first { $0.list.name == "需求二" })
+        let selectedPaths = model.selectedFilesForChangeListCommit.map(\.path)
+        model.clearCommitMessage()
+        #expect(model.commitSummary.isEmpty)
+        #expect(model.commitBody.isEmpty)
+        #expect(model.selectedFilesForChangeListCommit.map(\.path) == selectedPaths)
+        #expect(!model.canCommit)
+
+        model.selectOnlyChangeListForCommit(featureSection, focusComposer: false)
+        #expect(model.commitSummary == "feat(service): 实现需求一")
+        #expect(model.commitBody == "- 新增 run 方法")
+        model.selectOnlyChangeListForCommit(secondFeatureSection, focusComposer: false)
+        #expect(model.commitSummary.isEmpty)
+        #expect(model.commitBody.isEmpty)
     }
 }
 
