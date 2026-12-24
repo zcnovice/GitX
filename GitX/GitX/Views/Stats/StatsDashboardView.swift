@@ -18,6 +18,7 @@ struct StatsDashboardView: View {
     @Environment(\.appLanguage) private var lang
     @State private var selectedDay: DailyContribution?
     @State private var isRefreshHovered = false
+    @State private var scrollTracker = ScrollActivityTracker()
 
     private var stats: StatsSnapshot? {
         switch mode {
@@ -138,7 +139,7 @@ struct StatsDashboardView: View {
                     }
 
                     if let stats, !stats.weeks.isEmpty {
-                        ContributionHeatmapView(weeks: stats.weeks, compact: false) { day in
+                        ContributionHeatmapView(weeks: stats.weeks, compact: false, scrollTracker: scrollTracker) { day in
                             selectedDay = day
                         }
                     } else if !isLoading {
@@ -194,6 +195,7 @@ struct StatsDashboardView: View {
                                 AxisMarks(position: .leading)
                             }
                             .frame(height: 210)
+                            .drawingGroup()
                         }
                         .glassCard(cornerRadius: 20, padding: 18)
                         .frame(maxWidth: .infinity)
@@ -213,7 +215,7 @@ struct StatsDashboardView: View {
                                     VStack(spacing: 10) {
                                         ForEach(stats.repoActivity.prefix(8)) { item in
                                             HStack(spacing: 10) {
-                                                RepoAvatarBadge(name: item.name, accentIndex: item.accentIndex, size: 22, cornerRadius: 6, imagePath: store.iconPath(forRepoId: item.id))
+                                                RepoAvatarBadge(name: item.name, accentIndex: item.accentIndex, size: 22, cornerRadius: 6, showShadow: false, imagePath: store.iconPath(forRepoId: item.id))
                                                 VStack(alignment: .leading, spacing: 3) {
                                                     HStack {
                                                         Text(item.name)
@@ -224,16 +226,10 @@ struct StatsDashboardView: View {
                                                             .font(.system(size: 11, weight: .medium, design: .rounded))
                                                             .foregroundStyle(.secondary)
                                                     }
-                                                    GeometryReader { geo in
-                                                        ZStack(alignment: .leading) {
-                                                            Capsule()
-                                                                .fill(GitXTheme.subtleFill(scheme: scheme))
-                                                            Capsule()
-                                                                .fill(GitXTheme.accentGradient(for: item.accentIndex))
-                                                                .frame(width: max(4, geo.size.width * item.share))
-                                                        }
-                                                    }
-                                                    .frame(height: 6)
+                                                    StatsProgressBar(
+                                                        progress: item.share,
+                                                        accentIndex: item.accentIndex
+                                                    )
                                                 }
                                             }
                                             .contentShape(Rectangle())
@@ -269,15 +265,10 @@ struct StatsDashboardView: View {
                                                         .font(.system(size: 11, design: .rounded))
                                                         .foregroundStyle(.secondary)
                                                 }
-                                                GeometryReader { geo in
-                                                    ZStack(alignment: .leading) {
-                                                        Capsule().fill(GitXTheme.subtleFill(scheme: scheme))
-                                                        Capsule()
-                                                            .fill(GitXTheme.accentGradient(for: accentIndex))
-                                                            .frame(width: max(4, geo.size.width * author.share))
-                                                    }
-                                                }
-                                                .frame(height: 6)
+                                                StatsProgressBar(
+                                                    progress: author.share,
+                                                    accentIndex: accentIndex
+                                                )
                                             }
                                         }
                                     }
@@ -312,13 +303,10 @@ struct StatsDashboardView: View {
                                     .padding(.horizontal, 10)
                                     .padding(.vertical, 7)
                                     .background {
-                                        GeometryReader { geo in
-                                            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                                .fill(GitXTheme.subtleFill(scheme: scheme))
-                                            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                                .fill(GitXTheme.accentColor(for: accentIndex).opacity(0.08))
-                                                .frame(width: geo.size.width * CGFloat(file.changeCount) / CGFloat(maxCount))
-                                        }
+                                        HotFileProgressBackground(
+                                            progress: CGFloat(file.changeCount) / CGFloat(maxCount),
+                                            tint: GitXTheme.accentColor(for: accentIndex)
+                                        )
                                     }
                                 }
                             }
@@ -331,6 +319,9 @@ struct StatsDashboardView: View {
             .padding(.top, 18)
             .padding(.bottom, modeBottomPadding)
         }
+        .onScrollPhaseChange { _, newPhase in
+            scrollTracker.setScrolling(newPhase != .idle)
+        }
         .task {
             if case .global = mode, store.globalStats == nil {
                 await store.loadGlobalStats()
@@ -342,6 +333,62 @@ struct StatsDashboardView: View {
         switch mode {
         case .global: return 92
         case .singleRepo: return 28
+        }
+    }
+}
+
+private struct StatsProgressBar: View {
+    let progress: Double
+    let accentIndex: Int
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        Canvas { context, size in
+            guard size.width > 0, size.height > 0 else { return }
+            let trackRect = CGRect(origin: .zero, size: size)
+            let radius = size.height / 2
+            context.fill(
+                Path(roundedRect: trackRect, cornerRadius: radius),
+                with: .color(GitXTheme.subtleFill(scheme: scheme))
+            )
+            let clamped = min(1.0, max(0.0, progress))
+            let fillWidth = max(4, size.width * clamped)
+            let fillRect = CGRect(x: 0, y: 0, width: fillWidth, height: size.height)
+            let pair = GitXTheme.accentPairs[abs(accentIndex) % GitXTheme.accentPairs.count]
+            context.fill(
+                Path(roundedRect: fillRect, cornerRadius: radius),
+                with: .linearGradient(
+                    Gradient(colors: [pair.start, pair.end]),
+                    startPoint: .zero,
+                    endPoint: CGPoint(x: fillWidth, y: size.height)
+                )
+            )
+        }
+        .frame(height: 6)
+    }
+}
+
+private struct HotFileProgressBackground: View {
+    let progress: CGFloat
+    let tint: Color
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        Canvas { context, size in
+            guard size.width > 0, size.height > 0 else { return }
+            let fullRect = CGRect(origin: .zero, size: size)
+            context.fill(
+                Path(roundedRect: fullRect, cornerRadius: 9, style: .continuous),
+                with: .color(GitXTheme.subtleFill(scheme: scheme))
+            )
+            let fillWidth = size.width * min(1, max(0, progress))
+            if fillWidth > 0 {
+                let fillRect = CGRect(x: 0, y: 0, width: fillWidth, height: size.height)
+                context.fill(
+                    Path(roundedRect: fillRect, cornerRadius: 9, style: .continuous),
+                    with: .color(tint.opacity(0.08))
+                )
+            }
         }
     }
 }

@@ -3,6 +3,7 @@ import SwiftUI
 struct ContributionHeatmapView: View {
     let weeks: [HeatmapWeek]
     var compact: Bool = false
+    var scrollTracker: ScrollActivityTracker? = nil
     var onSelectDay: ((DailyContribution) -> Void)? = nil
 
     @Environment(\.colorScheme) private var scheme
@@ -83,12 +84,15 @@ struct ContributionHeatmapView: View {
                         .onContinuousHover { phase in
                             switch phase {
                             case let .active(location):
+                                guard scrollTracker?.isScrolling != true else { return }
                                 let hit = day(at: location)
                                 if hoveredDay?.id != hit?.id {
                                     hoveredDay = hit
                                 }
                             case .ended:
-                                hoveredDay = nil
+                                if hoveredDay != nil {
+                                    hoveredDay = nil
+                                }
                             }
                         }
                         .onTapGesture(coordinateSpace: .local) { location in
@@ -102,34 +106,42 @@ struct ContributionHeatmapView: View {
                 .padding(.vertical, 2)
             }
 
-            // Footer: Live hover detail + intensity legend
+            // Footer: Live hover detail + intensity legend (fixed height prevents card jumping on hover)
             HStack(spacing: 12) {
-                if let hoveredDay {
-                    HStack(spacing: 6) {
-                        Text(DateDisplay.fullDateString(from: hoveredDay.date, language: lang))
-                            .font(.system(size: 11, weight: .semibold))
-                        Text(lang.t("· \(hoveredDay.count) 次提交", "· \(hoveredDay.count) commits"))
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundStyle(hoveredDay.count > 0 ? Color(hex: 0x1E8E62) : .secondary)
-                        if !hoveredDay.repoBreakdown.isEmpty {
-                            let summary = hoveredDay.repoBreakdown
-                                .sorted { $0.value > $1.value }
-                                .prefix(3)
-                                .map { "\($0.key) \($0.value)" }
-                                .joined(separator: " / ")
-                            Text("(\(summary))")
-                                .font(.system(size: 10.5))
-                                .foregroundStyle(.secondary)
+                Group {
+                    if let hoveredDay {
+                        HStack(spacing: 6) {
+                            Text(DateDisplay.fullDateString(from: hoveredDay.date, language: lang))
+                                .font(.system(size: 11, weight: .semibold))
                                 .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                            Text(lang.t("· \(hoveredDay.count) 次提交", "· \(hoveredDay.count) commits"))
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(hoveredDay.count > 0 ? Color(hex: 0x1E8E62) : .secondary)
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                            if !hoveredDay.repoBreakdown.isEmpty {
+                                let summary = hoveredDay.repoBreakdown
+                                    .sorted { $0.value > $1.value }
+                                    .prefix(3)
+                                    .map { "\($0.key) \($0.value)" }
+                                    .joined(separator: " / ")
+                                Text("(\(summary))")
+                                    .font(.system(size: 10.5))
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+                            }
                         }
+                    } else {
+                        Text(compact ? lang.t("悬停格子查看当日各仓库提交分布", "Hover cells to inspect repo commit breakdown") : lang.t("悬停查看详情，点击任意日期可查看当日仓库明细", "Hover for details, click any day for repo breakdown"))
+                            .font(.system(size: 11))
+                            .foregroundStyle(.tertiary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
                     }
-                } else {
-                    Text(compact ? lang.t("悬停格子查看当日各仓库提交分布", "Hover cells to inspect repo commit breakdown") : lang.t("悬停查看详情，点击任意日期可查看当日仓库明细", "Hover for details, click any day for repo breakdown"))
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(.tertiary)
                 }
-
-                Spacer()
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
 
                 HStack(spacing: 4) {
                     Text(lang.t("少", "Less"))
@@ -144,7 +156,9 @@ struct ContributionHeatmapView: View {
                         .font(.system(size: 9.5))
                         .foregroundStyle(.tertiary)
                 }
+                .fixedSize()
             }
+            .frame(height: 18)
         }
     }
 
