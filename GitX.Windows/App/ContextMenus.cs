@@ -290,7 +290,7 @@ public sealed partial class MainWindow
                 CompareEndpoint.WorkingTree(T("当前工作区", "Working tree")), false));
         Entry(menu, T("浏览完整文件树…", "Browse full file tree…"), () => OpenHistoricalTree(c.Hash));
         menu.Items.Add(new MenuFlyoutSeparator());
-        Entry(menu, T("基于此提交新建分支…", "New branch from commit…"), () => CreateRef(T("新建分支", "New branch"), "create"));
+        Entry(menu, T("基于此提交新建分支…", "New branch from commit…"), () => NewBranchDialog(commit: c.Hash));
         Entry(menu, T("基于此提交新建标签…", "New tag at commit…"), () => CreateRef(T("新建标签", "New tag"), "tag"));
         Entry(menu, T("基于此提交新建工作树…", "New worktree from commit…"), NewTree);
         menu.Items.Add(new MenuFlyoutSeparator());
