@@ -646,6 +646,7 @@ try
         && bashSpec.Arguments.SequenceEqual([$"--cd={cleanRoot}"])
         && pwshSpec.Arguments.SequenceEqual(["-NoExit", "-WorkingDirectory", cleanRoot]),
         "external app launch specs build safe arguments for editors and terminals");
+    await BranchChecks.Run(root, Git, Check);
     using var cancelled = new CancellationTokenSource();
     cancelled.Cancel();
     try { await repo.History(cancelled.Token); throw new Exception("Expected cancellation"); }

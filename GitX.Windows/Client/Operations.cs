@@ -35,11 +35,11 @@ public sealed partial class Repository
 
     public async Task<string[]> Names(string kind, CancellationToken token)
     {
+        if (kind == "tracking") return (await Branches(token)).Tracking.Select(b => b.Label).ToArray();
         string[] args = kind switch
         {
             "remote" => ["remote"],
             "local" => ["for-each-ref", "--format=%(refname:strip=2)", "refs/heads"],
-            "tracking" => ["for-each-ref", "--format=%(refname:strip=2)", "refs/remotes"],
             "tag" => ["tag", "--list"],
             "stash" => ["stash", "list", "--format=%gd %s"],
             _ => throw new ArgumentException(nameof(kind))
@@ -55,7 +55,8 @@ public sealed partial class Repository
         {
             "create" => ["switch", "-c", name, start],
             "branch" => ["branch", "--", name, start],
-            "switch" => ["switch", name],
+            "switch" => ["switch", "--no-guess", "--", name],
+            "detach" => ["switch", "--detach", "refs/remotes/" + name],
             "track" => ["switch", "--track", name],
             "merge" => ["merge", "--no-edit", name],
             "delete" => ["branch", "-d", "--", name],
