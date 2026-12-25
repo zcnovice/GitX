@@ -352,32 +352,17 @@ public sealed partial class MainWindow
                 updateHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 updateHeader.Children.Add(verStack);
 
-                Button updateBtn;
+                UIElement updateActions;
                 if (lastUpdateResult?.Status == ReleaseCheckStatus.Available && lastUpdateResult.Release is { } readyRelease)
                 {
-                    updateBtn = new Button
+                    var recheckBtn = new Button
                     {
-                        Content = T($"查看更新 v{readyRelease.Version}", $"View v{readyRelease.Version}"),
-                        Style = (Style)Application.Current.Resources["AccentButtonStyle"],
-                        CornerRadius = new CornerRadius(9), Padding = new Thickness(12, 6, 12, 6), FontSize = 12,
-                        VerticalAlignment = VerticalAlignment.Center
-                    };
-                    updateBtn.Click += (_, _) =>
-                    {
-                        pendingRelease = readyRelease;
-                        dialog.Hide();
-                    };
-                }
-                else
-                {
-                    updateBtn = new Button
-                    {
-                        Content = isCheckingUpdate ? T("检查中…", "Checking…") : T("检查更新", "Check for Updates"),
+                        Content = isCheckingUpdate ? T("检查中…", "Checking…") : T("重查", "Recheck"),
                         IsEnabled = !isCheckingUpdate,
-                        CornerRadius = new CornerRadius(9), Padding = new Thickness(12, 6, 12, 6), FontSize = 12,
+                        CornerRadius = new CornerRadius(9), Padding = new Thickness(10, 6, 10, 6), FontSize = 12,
                         VerticalAlignment = VerticalAlignment.Center
                     };
-                    updateBtn.Click += async (_, _) =>
+                    recheckBtn.Click += async (_, _) =>
                     {
                         isCheckingUpdate = true;
                         Render();
@@ -389,9 +374,48 @@ public sealed partial class MainWindow
                             Render();
                         }
                     };
+                    var viewBtn = new Button
+                    {
+                        Content = T($"查看更新 v{readyRelease.Version}", $"View v{readyRelease.Version}"),
+                        Style = (Style)Application.Current.Resources["AccentButtonStyle"],
+                        CornerRadius = new CornerRadius(9), Padding = new Thickness(12, 6, 12, 6), FontSize = 12,
+                        VerticalAlignment = VerticalAlignment.Center
+                    };
+                    viewBtn.Click += (_, _) =>
+                    {
+                        pendingRelease = readyRelease;
+                        dialog.Hide();
+                    };
+                    var actionRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
+                    actionRow.Children.Add(recheckBtn);
+                    actionRow.Children.Add(viewBtn);
+                    updateActions = actionRow;
                 }
-                Grid.SetColumn(updateBtn, 1);
-                updateHeader.Children.Add(updateBtn);
+                else
+                {
+                    var checkBtn = new Button
+                    {
+                        Content = isCheckingUpdate ? T("检查中…", "Checking…") : T("检查更新", "Check for Updates"),
+                        IsEnabled = !isCheckingUpdate,
+                        CornerRadius = new CornerRadius(9), Padding = new Thickness(12, 6, 12, 6), FontSize = 12,
+                        VerticalAlignment = VerticalAlignment.Center
+                    };
+                    checkBtn.Click += async (_, _) =>
+                    {
+                        isCheckingUpdate = true;
+                        Render();
+                        try { await PerformUpdateCheckAsync(); }
+                        catch (Exception ex) { lastUpdateError = ex.Message; }
+                        finally
+                        {
+                            isCheckingUpdate = false;
+                            Render();
+                        }
+                    };
+                    updateActions = checkBtn;
+                }
+                Grid.SetColumn((FrameworkElement)updateActions, 1);
+                updateHeader.Children.Add(updateActions);
 
                 var autoCheckToggle = new ToggleSwitch
                 {

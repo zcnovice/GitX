@@ -86,7 +86,8 @@ public sealed record Release(Version Version, string Notes, Uri Download, long S
             while ((n = await input.ReadAsync(buffer, token).ConfigureAwait(false)) > 0)
             {
                 total += n;
-                if (total > Size) throw new InvalidDataException("Invalid size");
+                if (total > Size)
+                    throw new InvalidDataException($"安装包大小超出预期（预期 {Size} 字节），远程安装包可能已更新，请重新检查更新后重试。 / Installer size exceeded expected metadata ({Size} bytes).");
                 hash.AppendData(buffer, 0, n);
                 await file.WriteAsync(buffer.AsMemory(0, n), token).ConfigureAwait(false);
                 int percent = (int)(total * 100 / Size);
@@ -97,8 +98,10 @@ public sealed record Release(Version Version, string Notes, Uri Download, long S
                     byteProgress?.Report((total, Size));
                 }
             }
-            if (total != Size || !string.Equals(Convert.ToHexString(hash.GetHashAndReset()), Digest, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("SHA-256 校验失败。 / SHA-256 mismatch.");
+            if (total != Size)
+                throw new InvalidDataException($"安装包下载不完整（已接收 {total} / {Size} 字节），可能是网络中断或远程安装包已更新，请重新检查更新后重试。 / Incomplete installer download ({total}/{Size} bytes).");
+            if (!string.Equals(Convert.ToHexString(hash.GetHashAndReset()), Digest, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("SHA-256 校验失败，远程安装包可能已更新或文件受损，请重新检查更新后重试。 / SHA-256 mismatch. Please recheck for updates and retry.");
             return path;
         }
         catch { File.Delete(path); directory.Delete(); throw; }

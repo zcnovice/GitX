@@ -309,6 +309,19 @@ try
         }
         catch (InvalidDataException) { Check(true, "reject tampered installer payload"); }
     }
+    using (var shortHttp = new HttpClient(new FakeDownload(payload[..^1])))
+    {
+        try
+        {
+            await parsedRelease.DownloadVerified(shortHttp, null, token);
+            throw new Exception("Expected incomplete download rejection");
+        }
+        catch (InvalidDataException ex)
+        {
+            Check(ex.Message.Contains("Incomplete installer download", StringComparison.Ordinal),
+                "distinguish incomplete installer download from sha256 mismatch");
+        }
+    }
     var inspectRoot = Path.Combine(root, ".git", "inspect-repo");
     Directory.CreateDirectory(inspectRoot);
     async Task InspectGit(params string[] arguments)

@@ -189,7 +189,7 @@ public sealed partial class MainWindow
         var progressHeader = new Grid();
         progressHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         progressHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        progressHeader.Children.Add(new TextBlock { Text = $"GitX-v{release.Version}-Windows-x64.exe", FontSize = 12, FontFamily = new FontFamily("Consolas"), TextTrimming = TextTrimming.CharacterEllipsis });
+        progressHeader.Children.Add(new TextBlock { Text = $"GitX-v{release.Version}-Windows-x64.exe", FontSize = 12, FontFamily = GitXPalette.MonoFont, TextTrimming = TextTrimming.CharacterEllipsis });
         Grid.SetColumn(percentText, 1);
         progressHeader.Children.Add(percentText);
 
@@ -232,7 +232,14 @@ public sealed partial class MainWindow
             progressDialog.Hide();
             try { await dialogTask; } catch { }
         }
-        if (downloadError != null) throw downloadError;
+        if (downloadError != null)
+        {
+            lastUpdateResult = null;
+            lastUpdateError = downloadError.Message;
+            Notice.Text = downloadError.Message;
+            await ShowInfoDialog(T("更新失败", "Update Failed"), downloadError.Message);
+            return;
+        }
         if (path == null) return;
 
         bool started = false;
