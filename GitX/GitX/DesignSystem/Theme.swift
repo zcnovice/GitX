@@ -1119,6 +1119,45 @@ struct ToastOverlay: View {
     }
 }
 
+// MARK: - Seamless Legacy-Scroller Corner for AppKit Code ScrollViews
+
+/// `NSScrollView` subclass for rounded glass code cards (`DiffView`, `BlameTableView`,
+/// `HistoricalCodeView`) that hides AppKit's bright legacy corner patch at the intersection
+/// of vertical and horizontal scrollbars so the card surface blends seamlessly into the corner.
+final class GlassCodeScrollView: NSScrollView {
+    override func tile() {
+        super.tile()
+        hideLegacyCornerPatch()
+    }
+
+    override func layout() {
+        super.layout()
+        hideLegacyCornerPatch()
+    }
+
+    private func hideLegacyCornerPatch() {
+        guard scrollerStyle == .legacy,
+              let vScroller = verticalScroller, !vScroller.isHidden,
+              let hScroller = horizontalScroller, !hScroller.isHidden else {
+            return
+        }
+        let cornerFrame = NSRect(
+            x: vScroller.frame.minX,
+            y: hScroller.frame.minY,
+            width: vScroller.frame.width,
+            height: hScroller.frame.height
+        )
+        for subview in subviews where subview !== contentView && subview !== vScroller && subview !== hScroller {
+            if abs(subview.frame.minX - cornerFrame.minX) <= 2,
+               abs(subview.frame.minY - cornerFrame.minY) <= 2,
+               abs(subview.frame.width - cornerFrame.width) <= 2,
+               abs(subview.frame.height - cornerFrame.height) <= 2 {
+                subview.isHidden = true
+            }
+        }
+    }
+}
+
 // MARK: - Relative Time Formatter
 
 enum DateDisplay {

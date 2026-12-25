@@ -195,6 +195,7 @@ struct HistoryView: View {
                                     }
                                 }
                             }
+                            .padding(.bottom, 8)
                         }
                     }
                     .glassCard(cornerRadius: 16, padding: 0)
