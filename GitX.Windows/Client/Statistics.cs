@@ -29,44 +29,82 @@ public sealed class Activity
 
 public sealed partial class Repository
 {
-    public static async Task<Activity> Statistics(IEnumerable<string> roots, CancellationToken token)
+    public static async Task<Activity> Statistics(IEnumerable<string> roots, CancellationToken token, bool includeFiles = true)
     {
         var activity = new Activity();
-        HashSet<string> seen = new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        var seen = new HashSet<string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        var sync = new object();
         var pathsToRead = roots.ToArray();
-        foreach (var path in pathsToRead)
+        using var gate = new SemaphoreSlim(4);
+
+        var tasks = pathsToRead.Select(async path =>
         {
-            token.ThrowIfCancellationRequested();
+            await gate.WaitAsync(token).ConfigureAwait(false);
             try
             {
-                var project = await Open(path, token).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                var fullRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+                var gitMarker = Path.Combine(fullRoot, ".git");
+                var project = (Directory.Exists(gitMarker) || File.Exists(gitMarker))
+                    ? new Repository(fullRoot, null)
+                    : await Open(fullRoot, token).ConfigureAwait(false);
                 var common = (await project.Git(["rev-parse", "--path-format=absolute", "--git-common-dir"], token)
                     .ConfigureAwait(false)).TrimEnd('\r', '\n');
-                if (!seen.Add(Path.GetFullPath(common))) continue;
-                var history = await project.Git(["log", "--all", "--since=375 days ago", "--date=short", "--format=%ad%x09%aN"], token)
-                    .ConfigureAwait(false);
-                var paths = await project.Git(["log", "--all", "-n", "300", "--name-only", "-z", "--format="], token)
-                    .ConfigureAwait(false);
-                activity.Projects++;
+                var canonicalCommon = Path.GetFullPath(common);
+                lock (sync)
+                {
+                    if (!seen.Add(canonicalCommon)) return;
+                }
+
+                var historyTask = project.Git(["log", "--all", "--since=375 days ago", "--date=short", "--format=%ad%x09%aN"], token);
+                var pathsTask = includeFiles
+                    ? project.Git(["log", "--all", "-n", "300", "--name-only", "-z", "--format="], token)
+                    : Task.FromResult("");
+                await Task.WhenAll(historyTask, pathsTask).ConfigureAwait(false);
+                var history = historyTask.Result;
+                var paths = pathsTask.Result;
+
+                var localDays = new Dictionary<DateOnly, int>();
+                var localAuthors = new Dictionary<string, int>();
                 foreach (var line in history.Split('\n'))
                 {
                     if (line.Length < 12 || !DateOnly.TryParseExact(line[..10], "yyyy-MM-dd", CultureInfo.InvariantCulture,
                         DateTimeStyles.None, out var date) || date < activity.Start || date > activity.Today) continue;
-                    activity.Days[date] = activity.Days.GetValueOrDefault(date) + 1;
+                    localDays[date] = localDays.GetValueOrDefault(date) + 1;
                     string author = line[11..].TrimEnd('\r');
-                    activity.Authors[author] = activity.Authors.GetValueOrDefault(author) + 1;
+                    localAuthors[author] = localAuthors.GetValueOrDefault(author) + 1;
                 }
-                foreach (var name in paths.Split('\0', StringSplitOptions.RemoveEmptyEntries))
+
+                var localFiles = new Dictionary<string, int>();
+                if (includeFiles)
                 {
-                    var key = pathsToRead.Length == 1 ? name : Path.GetFileName(project.Root) + " / " + name;
-                    activity.Files[key] = activity.Files.GetValueOrDefault(key) + 1;
+                    var repoName = Path.GetFileName(project.Root);
+                    foreach (var name in paths.Split('\0', StringSplitOptions.RemoveEmptyEntries))
+                    {
+                        var key = pathsToRead.Length == 1 ? name : repoName + " / " + name;
+                        localFiles[key] = localFiles.GetValueOrDefault(key) + 1;
+                    }
+                }
+
+                lock (sync)
+                {
+                    activity.Projects++;
+                    foreach (var (d, c) in localDays) activity.Days[d] = activity.Days.GetValueOrDefault(d) + c;
+                    foreach (var (a, c) in localAuthors) activity.Authors[a] = activity.Authors.GetValueOrDefault(a) + c;
+                    foreach (var (f, c) in localFiles) activity.Files[f] = activity.Files.GetValueOrDefault(f) + c;
                 }
             }
             catch (Exception e) when (e is IOException or System.ComponentModel.Win32Exception or UnauthorizedAccessException)
             {
-                activity.Unavailable.Add(path);
+                lock (sync) activity.Unavailable.Add(path);
             }
-        }
+            finally
+            {
+                gate.Release();
+            }
+        }).ToArray();
+
+        await Task.WhenAll(tasks).ConfigureAwait(false);
         return activity;
     }
 }

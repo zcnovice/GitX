@@ -225,9 +225,34 @@ public sealed partial class Repository
             return new(root, false, "", 0, 0, 0, 0, "", 0);
         try
         {
-            var repo = await Open(root, token).ConfigureAwait(false);
-            var rawStatus = await repo.Git(["--no-optional-locks", "status", "--porcelain=v2", "--branch", "-z", "-uall"], token)
-                .ConfigureAwait(false);
+            var fullRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+            var gitMarker = Path.Combine(fullRoot, ".git");
+            var repo = (Directory.Exists(gitMarker) || File.Exists(gitMarker))
+                ? new Repository(fullRoot, null)
+                : await Open(fullRoot, token).ConfigureAwait(false);
+
+            async Task<(string Subject, long Timestamp)> ReadLatestCommitAsync()
+            {
+                try
+                {
+                    var log = await repo.Git(["log", "-1", "--format=%at%x1f%s"], token).ConfigureAwait(false);
+                    var fields = log.Trim('\r', '\n').Split('\u001f', 2);
+                    if (fields.Length >= 2)
+                    {
+                        long.TryParse(fields[0], out var parsedTs);
+                        return (fields[1], parsedTs);
+                    }
+                }
+                catch (IOException) { }
+                catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+                return ("", 0);
+            }
+
+            var statusTask = repo.Git(["--no-optional-locks", "status", "--porcelain=v2", "--branch", "-z", "-uall"], token);
+            var logTask = ReadLatestCommitAsync();
+            var rawStatus = await statusTask.ConfigureAwait(false);
+            var (subject, ts) = await logTask.ConfigureAwait(false);
+
             var snap = Snapshot.Parse(rawStatus);
             int ahead = 0, behind = 0;
             foreach (var rec in rawStatus.Split('\0'))
@@ -241,19 +266,6 @@ public sealed partial class Repository
             }
             int dirty = snap.Changes.Select(c => c.Path).Distinct(StringComparer.Ordinal).Count();
             int conflicts = snap.Changes.Count(c => c.Conflict);
-            string subject = "";
-            long ts = 0;
-            try
-            {
-                var log = await repo.Git(["log", "-1", "--format=%at%x1f%s"], token).ConfigureAwait(false);
-                var fields = log.Trim('\r', '\n').Split('\u001f', 2);
-                if (fields.Length >= 2)
-                {
-                    long.TryParse(fields[0], out ts);
-                    subject = fields[1];
-                }
-            }
-            catch (IOException) { }
             return new(repo.Root, true, snap.Branch, dirty, conflicts, ahead, behind, subject, ts);
         }
         catch (Exception e) when (e is IOException or FileNotFoundException or System.ComponentModel.Win32Exception or UnauthorizedAccessException)

@@ -167,6 +167,9 @@ try
     var stats = await Repository.Statistics([root, treesRoot], token);
     Check(stats.Projects == 1 && stats.Weeks.Length == 53 && stats.Weeks.Sum() == stats.Authors.Values.Sum()
         && stats.Files.Keys.Any(k => k.EndsWith("lines.txt")), "deduplicate worktrees in statistics");
+    var statsNoFiles = await Repository.Statistics([root, treesRoot], token, includeFiles: false);
+    Check(statsNoFiles.Projects == 1 && statsNoFiles.Weeks.Sum() > 0 && statsNoFiles.Files.Count == 0,
+        "statistics without file scan skips hot files while keeping commit counts");
     await repo.ManageTree(tree, "lock");
     var locked = (await repo.Worktrees(token)).Single(t => !t.Main);
     Check(locked.Locked, "lock worktree");

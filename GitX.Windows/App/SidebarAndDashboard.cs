@@ -94,10 +94,9 @@ public sealed partial class MainWindow
             if (topMode == "dashboard") RenderDashboard();
 
             if (roots.Length > 0)
-                dashboardStats = await Repository.Statistics(roots, lifetime.Token);
+                dashboardStats = await Repository.Statistics(roots, lifetime.Token, includeFiles: false);
             else
                 dashboardStats = new Activity();
-            RenderSidebar();
             if (topMode == "dashboard") RenderDashboard();
         }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
