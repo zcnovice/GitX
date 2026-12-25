@@ -332,7 +332,7 @@ struct CompareRevisionsSheet: View {
                             set: { vm.setMode($0) }
                         ),
                         label: { $0.title(in: lang) },
-                        compact: true
+                        size: .compact
                     )
                     .fixedSize(horizontal: true, vertical: false)
                     .help(vm.mode.shortHelp(in: lang))
@@ -439,7 +439,7 @@ struct CompareRevisionsSheet: View {
                             : lang.t("差异提交 (\(commitsCount))", "Commits (\(commitsCount))")
                     },
                     fullWidth: true,
-                    compact: true
+                    size: .compact
                 )
                 .fixedSize(horizontal: true, vertical: false)
                 .padding(.horizontal, 10)

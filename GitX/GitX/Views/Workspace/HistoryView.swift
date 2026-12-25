@@ -29,6 +29,7 @@ struct HistoryView: View {
         GeometryReader { historyGeo in
             let historyWidth = max(1, historyGeo.size.width)
             let isCompact = WorkspaceLayoutMetrics.isHistoryCompact(for: historyWidth)
+            let pillSize: GlassPillSize = isCompact ? .compact : .medium
             let commitColWidth: CGFloat = isCompact ? 64 : 78
             let authorColWidth: CGFloat = isCompact ? 82 : 110
             let dateColWidth: CGFloat = isCompact ? 64 : 84
@@ -59,14 +60,14 @@ struct HistoryView: View {
                                 }
                             ),
                             label: { $0.title(in: lang) },
-                            compact: true
+                            size: pillSize
                         )
 
                         GlassFilterTogglePill(
                             title: lang.t("显示远程", "Show Remotes"),
                             icon: "cloud",
                             isOn: $model.historyIncludeRemotes,
-                            compact: true
+                            size: pillSize
                         )
                         .onChange(of: model.historyIncludeRemotes) { _, _ in
                             Task { await model.loadHistory(reset: true) }
@@ -76,7 +77,7 @@ struct HistoryView: View {
                             title: lang.t("拓扑排序", "Topo Order"),
                             icon: "point.3.connected.trianglepath.dotted",
                             isOn: $model.historyTopoOrder,
-                            compact: true
+                            size: pillSize
                         )
                         .onChange(of: model.historyTopoOrder) { _, _ in
                             Task { await model.loadHistory(reset: true) }
@@ -87,12 +88,13 @@ struct HistoryView: View {
                         } label: {
                             HStack(spacing: 4.5) {
                                 Image(systemName: "arrow.left.arrow.right")
-                                    .font(.system(size: 10, weight: .semibold))
-                                Text(lang.t("对比", "Compare"))
+                                    .font(.system(size: isCompact ? 10 : 10.5, weight: .semibold))
+                                if !isCompact { Text(lang.t("对比", "Compare")) }
                             }
                         }
-                        .buttonStyle(GlassSecondaryButtonStyle(size: .compact))
+                        .buttonStyle(GlassSecondaryButtonStyle(size: isCompact ? .compact : .medium))
                         .fixedSize()
+                        .accessibilityLabel(lang.t("对比", "Compare"))
                         .help(lang.t("打开版本对比（也可按住 ⌘ 点选两条提交快速对比）", "Compare revisions (or ⌘-click two commits to compare inline)"))
 
                         Spacer(minLength: 4)
@@ -103,7 +105,7 @@ struct HistoryView: View {
                                 .foregroundStyle(.secondary)
                             TextField(lang.t("搜索提交信息...", "Search commit messages..."), text: $model.historySearchQuery)
                                 .textFieldStyle(.plain)
-                                .font(.system(size: 11.5))
+                                .font(.system(size: isCompact ? 11.5 : 12))
                                 .frame(minWidth: 72, idealWidth: isCompact ? 120 : 190, maxWidth: 230)
                                 .onSubmit {
                                     Task { await model.loadHistory(reset: true) }
@@ -121,7 +123,7 @@ struct HistoryView: View {
                             }
                         }
                         .padding(.horizontal, 10)
-                        .frame(height: 27)
+                        .frame(height: pillSize.toggleHeight)
                         .background(GitXTheme.subtleFill(scheme: scheme), in: Capsule())
                         .overlay { Capsule().strokeBorder(GitXTheme.cardBorder(scheme: scheme), lineWidth: 1) }
                     }
@@ -643,7 +645,7 @@ struct HistoryView: View {
                                     : lang.t("完整文件树", "File Tree")
                             },
                             fullWidth: true,
-                            compact: true
+                            size: .compact
                         )
                     }
 
@@ -869,7 +871,7 @@ struct HistoryView: View {
                     label: { $0.title(in: lang) },
                     icon: { $0.icon },
                     fullWidth: true,
-                    compact: true
+                    size: .compact
                 )
             }
 
@@ -1849,7 +1851,7 @@ struct HistoryView: View {
                             set: { model.setSelectedTreePreviewMode($0) }
                         ),
                         label: { $0.title(in: lang) },
-                        compact: true
+                        size: .compact
                     )
 
                     GlassCircleIconButton(

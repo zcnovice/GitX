@@ -33,7 +33,7 @@ struct BranchesStashesView: View {
                             case .remotes: return "\(tab.title(in: lang)) (\(model.remotes.count))"
                             }
                         },
-                        compact: isCompact
+                        size: isCompact ? .compact : .regular
                     )
                     Spacer(minLength: 4)
 

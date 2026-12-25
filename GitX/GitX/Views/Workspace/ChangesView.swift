@@ -39,7 +39,7 @@ struct ChangesView: View {
                             label: { $0.title(in: lang) },
                             icon: { $0.icon },
                             fullWidth: true,
-                            compact: true
+                            size: .compact
                         )
 
                         HStack(spacing: 6) {

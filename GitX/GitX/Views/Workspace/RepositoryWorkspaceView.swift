@@ -430,7 +430,7 @@ struct RepositoryWorkspaceView: View {
                         return tab.title(in: lang)
                     },
                     icon: { $0.icon },
-                    compact: isCompact
+                    size: isCompact ? .compact : .regular
                 )
 
                 if model.selectedTab == .changes || model.selectedTab == .history {
@@ -445,7 +445,7 @@ struct RepositoryWorkspaceView: View {
                                 }
                             }
                         ),
-                        compact: isCompact
+                        size: isCompact ? .compact : .regular
                     )
                     .help(lang.t("显示/隐藏分支与贮藏侧栏 (⌥⌘B)", "Show/Hide Branches & Stashes Drawer (⌥⌘B)"))
                 }
