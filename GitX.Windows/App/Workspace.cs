@@ -208,7 +208,7 @@ public sealed partial class MainWindow
     private static readonly HashSet<MainWindow> ExtraWindows = [];
     private async Task NewWindow(string? root = null)
     {
-        var window = new MainWindow();
+        var window = new MainWindow(restoreSession: false);
         ExtraWindows.Add(window);
         window.Closed += (_, _) => ExtraWindows.Remove(window);
         window.Activate();

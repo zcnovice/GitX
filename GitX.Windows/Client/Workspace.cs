@@ -25,6 +25,11 @@ public sealed class WorkspaceState
     public string SkippedVersion { get; set; } = "";
     public string Theme { get; set; } = "Default";
     public string Language { get; set; } = "";
+    public int WindowWidth { get; set; } = 1320;
+    public int WindowHeight { get; set; } = 840;
+    public bool WindowMaximized { get; set; }
+    public List<string> OpenTabs { get; init; } = [];
+    public string ActiveTab { get; set; } = "";
 
     public AIProfile? CurrentAIProfile() => AIProfiles.FirstOrDefault(p =>
         string.Equals(p.Endpoint, Assistant.Endpoint.Trim(), StringComparison.Ordinal)
@@ -150,7 +155,12 @@ public sealed class WorkspaceState
             AutoRefresh = AutoRefresh,
             SkippedVersion = SkippedVersion,
             Theme = Theme,
-            Language = Language
+            Language = Language,
+            WindowWidth = WindowWidth,
+            WindowHeight = WindowHeight,
+            WindowMaximized = WindowMaximized,
+            OpenTabs = [.. OpenTabs],
+            ActiveTab = ActiveTab
         };
         var tmp = file + "." + Guid.NewGuid() + ".tmp";
         try

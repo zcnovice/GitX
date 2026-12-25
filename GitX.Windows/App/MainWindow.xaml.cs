@@ -42,7 +42,7 @@ public sealed partial class MainWindow : Window
     private static string T(string zh, string en) =>
         (State.Language.Length == 0 ? CultureInfo.CurrentUICulture.TwoLetterISOLanguageName : State.Language) == "zh" ? zh : en;
 
-    public MainWindow()
+    public MainWindow(bool restoreSession = true)
     {
         InitializeComponent();
         Title = "GitX";
@@ -52,7 +52,16 @@ public sealed partial class MainWindow : Window
             if (File.Exists(iconPath)) AppWindow.SetIcon(iconPath);
         }
         catch { }
-        try { AppWindow.Resize(new SizeInt32(1320, 840)); } catch { }
+        InitializeWorkspace();
+        try
+        {
+            int w = Math.Clamp(State.WindowWidth, 900, 3840);
+            int h = Math.Clamp(State.WindowHeight, 600, 2160);
+            AppWindow.Resize(new SizeInt32(w, h));
+            if (State.WindowMaximized && AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter op)
+                op.Maximize();
+        }
+        catch { }
         try
         {
             ExtendsContentIntoTitleBar = true;
@@ -65,7 +74,6 @@ public sealed partial class MainWindow : Window
                 SystemBackdrop = new MicaBackdrop();
         }
         catch { }
-        InitializeWorkspace();
         memoryTrimTimer.Tick += (_, _) =>
         {
             memoryTrimTimer.Stop();
@@ -78,8 +86,62 @@ public sealed partial class MainWindow : Window
         ApplyTitleBarColors();
         Localize();
         SetTopMode("dashboard");
+        if (restoreSession && State.OpenTabs.Count > 0)
+        {
+            foreach (var tabRoot in State.OpenTabs.Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                if (Directory.Exists(tabRoot))
+                {
+                    var proj = State.Remember(tabRoot);
+                    if (!tabs.Contains(proj)) tabs.Add(proj);
+                }
+            }
+            if (tabs.Count > 0) DrawTabs();
+            if (!string.IsNullOrWhiteSpace(State.ActiveTab) && Directory.Exists(State.ActiveTab))
+                _ = Execute(() => Switch(State.ActiveTab));
+        }
         _ = RefreshDashboardDataAsync();
-        Closed += (_, _) => { lifetime.Cancel(); memoryTrimTimer.Stop(); preview?.Cancel(); commitPreview?.Cancel(); StopWatching(); SaveDraft(); Save(); };
+        Closed += (_, _) =>
+        {
+            lifetime.Cancel();
+            memoryTrimTimer.Stop();
+            preview?.Cancel();
+            commitPreview?.Cancel();
+            StopWatching();
+            SaveDraft();
+            SaveSessionState();
+            Save();
+        };
+    }
+
+    private void SaveSessionState()
+    {
+        try
+        {
+            if (AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter op
+                && op.State == Microsoft.UI.Windowing.OverlappedPresenterState.Maximized)
+            {
+                State.WindowMaximized = true;
+            }
+            else
+            {
+                State.WindowMaximized = false;
+                var size = AppWindow.Size;
+                if (size.Width >= 900 && size.Height >= 600)
+                {
+                    State.WindowWidth = size.Width;
+                    State.WindowHeight = size.Height;
+                }
+            }
+        }
+        catch { }
+
+        if (ExtraWindows.Count == 0 || !ExtraWindows.Contains(this))
+        {
+            State.OpenTabs.Clear();
+            foreach (var t in tabs) State.OpenTabs.Add(t.Root);
+            State.ActiveTab = topMode == "workspace" && repo != null ? repo.Root : "";
+        }
     }
 
     private void ScheduleMemoryTrim()

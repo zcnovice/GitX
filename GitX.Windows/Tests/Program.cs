@@ -637,6 +637,11 @@ try
     bool legacyLoaded = loadedSecretState.Assistant.ApiKey == "sk-legacy-123"
         && loadedSecretState.AIProfiles.Count == 1
         && loadedSecretState.AIProfiles[0].ApiKey == "sk-profile-456";
+    loadedSecretState.WindowWidth = 1480;
+    loadedSecretState.WindowHeight = 920;
+    loadedSecretState.WindowMaximized = true;
+    loadedSecretState.OpenTabs.Add(root);
+    loadedSecretState.ActiveTab = root;
     loadedSecretState.Save(secretFile);
     var rawSavedJson = await File.ReadAllTextAsync(secretFile);
     var reloadedSecretState = WorkspaceState.Load(secretFile);
@@ -650,8 +655,13 @@ try
         && reloadedSecretState.Assistant.ApiKey == "sk-legacy-123"
         && reloadedSecretState.AIProfiles[0].ApiKey == "sk-profile-456"
         && reloadedSecretState.Assistant.Prompt == "custom"
+        && reloadedSecretState.WindowWidth == 1480
+        && reloadedSecretState.WindowHeight == 920
+        && reloadedSecretState.WindowMaximized
+        && reloadedSecretState.OpenTabs.SequenceEqual([root])
+        && reloadedSecretState.ActiveTab == root
         && persistedEncryptedOk,
-        "workspace state migrates legacy plaintext keys and preserves profiles across save/load");
+        "workspace state migrates legacy plaintext keys and preserves profiles and session across save/load");
     var fullHist = await repo.History(token);
     var oneHist = await repo.History(token, limit: 1);
     Check(fullHist.Length > 1
