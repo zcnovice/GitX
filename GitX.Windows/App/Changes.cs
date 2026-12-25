@@ -440,9 +440,8 @@ public sealed partial class MainWindow
             .Where(c => !c.Conflict && c.Staged != targetStaged && (!targetStaged || !ActiveProject.IsProtected(c)))
             .ToArray();
         if (targets.Length == 0) return;
-        foreach (var c in targets)
-            await repo!.ToggleStage(c);
-        await Load(repo!);
+        await repo!.StageBatch(targets, targetStaged, lifetime.Token);
+        await Load(repo);
     }
 
     private async Task Assign()

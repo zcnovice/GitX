@@ -159,6 +159,36 @@ public sealed partial class Repository
         await Git(args.ToArray(), CancellationToken.None);
     }
 
+    public async Task StageBatch(IEnumerable<Change> changes, bool targetStaged, CancellationToken token = default)
+    {
+        var requested = changes.Where(c => !c.Conflict && c.Staged != targetStaged).ToArray();
+        if (requested.Length == 0) return;
+        var current = await Status(token).ConfigureAwait(false);
+        var currentSet = current.Changes.ToHashSet();
+        var paths = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var change in requested)
+        {
+            if (!currentSet.Contains(change)) continue;
+            if (seen.Add(change.Path)) paths.Add(change.Path);
+            if (change.Code == 'R' && change.Original != null && seen.Add(change.Original))
+                paths.Add(change.Original);
+        }
+        if (paths.Count == 0) return;
+
+        string[] command = targetStaged
+            ? ["add", "--"]
+            : current.Unborn
+                ? ["rm", "--cached", "--"]
+                : ["restore", "--staged", "--"];
+        const int batchSize = 100;
+        for (int i = 0; i < paths.Count; i += batchSize)
+        {
+            var chunk = paths.Skip(i).Take(batchSize);
+            await Git([.. command, .. chunk], token).ConfigureAwait(false);
+        }
+    }
+
     public async Task CommitStaged(string message, Snapshot shown)
     {
         if (string.IsNullOrWhiteSpace(message)) throw new ArgumentException(nameof(message));

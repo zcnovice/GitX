@@ -531,6 +531,29 @@ try
     Check((await File.ReadAllTextAsync(Path.Combine(root, "feature.txt"))).EndsWith("stash-opt"),
         "stash without message and without untracked flag");
     await Git("checkout", "--", "feature.txt");
+    var batchA = Path.Combine(root, "batch-one.txt");
+    var batchB = Path.Combine(root, "batch two.txt");
+    await File.WriteAllTextAsync(batchA, "a");
+    await File.WriteAllTextAsync(batchB, "b");
+    try
+    {
+        var preBatch = (await repo.Status(token)).Changes
+            .Where(c => c.Path is "batch-one.txt" or "batch two.txt").ToArray();
+        await repo.StageBatch(preBatch, true, token);
+        var stagedBatch = (await repo.Status(token)).Changes
+            .Where(c => c.Path is "batch-one.txt" or "batch two.txt").ToArray();
+        bool allStaged = stagedBatch.Length == 2 && stagedBatch.All(c => c.Staged);
+        await repo.StageBatch(stagedBatch, false, token);
+        var unstagedBatch = (await repo.Status(token)).Changes
+            .Where(c => c.Path is "batch-one.txt" or "batch two.txt").ToArray();
+        Check(allStaged && unstagedBatch.Length == 2 && unstagedBatch.All(c => !c.Staged),
+            "stage batch stages and unstages multiple files including spaces");
+    }
+    finally
+    {
+        if (File.Exists(batchA)) File.Delete(batchA);
+        if (File.Exists(batchB)) File.Delete(batchB);
+    }
     var editorSpec = ExternalApps.BuildLaunchSpec(new ExternalApp("vscode", "VS Code", false, "C:\\Apps\\Code.exe"), root);
     var wtSpec = ExternalApps.BuildLaunchSpec(new ExternalApp("wt", "Windows Terminal", true, "wt.exe"), root);
     var bashSpec = ExternalApps.BuildLaunchSpec(new ExternalApp("git-bash", "Git Bash", true, "git-bash.exe"), root);
