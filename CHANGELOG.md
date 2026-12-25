@@ -9,18 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **History pane focus (macOS, #16)** — Switch between graph, split and details views without losing the current scroll position or a pending conflict edit. GitX remembers the layout per repository and opens both panes when you jump to a commit from another view.
 - **Smart Remote Branch Tracking & Unified Branch Creation (macOS & Windows, #14)** — Double-clicking (or clicking "Switch or Track") on a remote branch reuses the unique local tracking branch or jumps to the worktree occupying it; otherwise opens the unified Create Branch sheet (`Current` / `Remote` / `Commit`) with searchable remote branch & recent commit pickers, commit preview, last repo fetch timestamp, manual "Fetch branches" & optional "Fetch latest tip before creating", optional tracking toggle, existing tracking / same-name branch list with one-click "Set upstream" (preserving existing upstreams), real-time branch name & ref-path conflict validation, and input retention on failure for retry. Context menus retain explicit "New Tracking Branch…" and "Checkout Remote (Detached HEAD)".
 - **Safe Push Destination Confirmation (macOS & Windows, #14)** — When pushing (or committing with push-after-commit) on a branch whose local name differs from its upstream name, prompts to choose between pushing to the upstream or creating a new same-name remote branch (without overwriting an existing same-name remote branch), preserving the original tracking relationship; cancelling post-commit push does not undo the local commit.
 - **`latest.json` Update Manifest & Rate-Limit Fallback (macOS & Windows, #9)** — Auto-updater prioritizes the CI-synced `latest.json` manifest (with ETag support on Windows) and gracefully falls back when GitHub API rate limits are hit.
 
 ### Changed
 
+- **Workspace cards (macOS, #16)** — Aligned spacing and corners in Changes, History, Branches and Stats. File filters and history search now sit inside their respective cards. History controls switch to a compact layout in narrow windows.
+- **History navigation (macOS, #16)** — Double-click a commit to open both panes or Command-click a second commit to compare. A jump to a commit outside the loaded results now shows a separate row without clearing filters. Empty details offer a way back to split view.
 - **Overview & Statistics Scroll Performance (macOS, #11)** — Unified repository filter rules with single-pass stats calculation, lighter shadows on overview/stats cards, lightweight scroll-time bottom toolbar transitioning to frosted glass on settle, and restored hover actions / heatmap pointer tracking after scrolling settles.
 - **Glass Card & Split-Pane Polish (macOS, #12)** — Fixed frosted-glass card corner overflow and introduced a floating capsule split-pane drag handle.
 - **Installation Docs (#13)** — Documented Apple Silicon / Intel DMG selection and `lipo -info` architecture verification.
 
 ### Fixed
 
+- Hid the gray corner where classic scrollbars meet in macOS code views and added space below the last commit in the graph (#15).
 - Fixed macOS merge commits failing to display changed files and losing status (#8).
 - Fixed macOS sidebar title narrow-width wrapping and bottom-left refresh button off-center rotation (#10).
 

@@ -235,26 +235,38 @@ extension View {
 
 // MARK: - GlassPillSegmentedControl
 
+struct GlassPillSize: Equatable {
+    let segmentSpacing, outerInset, segmentFont, segmentInset, verticalInset: CGFloat
+    let toggleFont, toggleInset, toggleHeight: CGFloat
+
+    static let compact = Self(segmentSpacing: 2, outerInset: 2.5, segmentFont: 10.5, segmentInset: 8,
+                              verticalInset: 3.5, toggleFont: 11, toggleInset: 8.5, toggleHeight: 27)
+    static let medium = Self(segmentSpacing: 3, outerInset: 3, segmentFont: 11.5, segmentInset: 11,
+                             verticalInset: 5, toggleFont: 11.5, toggleInset: 10.5, toggleHeight: 30)
+    static let regular = Self(segmentSpacing: 4, outerInset: 4, segmentFont: 12, segmentInset: 12.5,
+                              verticalInset: 6.5, toggleFont: 12, toggleInset: 11.5, toggleHeight: 32)
+}
+
 struct GlassPillSegmentedControl<Option: Hashable & Identifiable>: View {
     let options: [Option]
     @Binding var selection: Option
     let label: (Option) -> String
     var icon: ((Option) -> String)? = nil
     var fullWidth: Bool = false
-    var compact: Bool = false
+    var size: GlassPillSize = .regular
 
     @Namespace private var namespace
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        HStack(spacing: compact ? 2 : 4) {
+        HStack(spacing: size.segmentSpacing) {
             ForEach(options) { option in
                 GlassSegmentedOptionButton(
                     title: label(option),
                     icon: icon?(option),
                     isSelected: selection == option,
                     fullWidth: fullWidth,
-                    compact: compact,
+                    size: size,
                     namespace: namespace
                 ) {
                     withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
@@ -263,7 +275,7 @@ struct GlassPillSegmentedControl<Option: Hashable & Identifiable>: View {
                 }
             }
         }
-        .padding(compact ? 2.5 : 4)
+        .padding(size.outerInset)
         .background {
             Capsule(style: .continuous)
                 .fill(scheme == .dark ? Color.white.opacity(0.07) : Color.black.opacity(0.045))
@@ -280,7 +292,7 @@ private struct GlassSegmentedOptionButton: View {
     let icon: String?
     let isSelected: Bool
     let fullWidth: Bool
-    let compact: Bool
+    let size: GlassPillSize
     let namespace: Namespace.ID
     let action: () -> Void
 
@@ -289,19 +301,19 @@ private struct GlassSegmentedOptionButton: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: compact ? 3.5 : 5.5) {
+            HStack(spacing: size == .compact ? 3.5 : 5.5) {
                 if let icon {
                     Image(systemName: icon)
-                        .font(.system(size: compact ? 9.5 : 11.5, weight: .semibold))
+                        .font(.system(size: size == .compact ? 9.5 : 11.5, weight: .semibold))
                 }
                 Text(title)
-                    .font(.system(size: compact ? 10.5 : 12, weight: isSelected ? .semibold : .medium))
+                    .font(.system(size: size.segmentFont, weight: isSelected ? .semibold : .medium))
                     .lineLimit(1)
             }
             .foregroundStyle(isSelected ? (scheme == .dark ? Color.white : Color.primary) : (isHovered ? Color.primary.opacity(0.85) : Color.secondary))
             .frame(maxWidth: fullWidth ? .infinity : nil)
-            .padding(.horizontal, compact ? 8 : 12.5)
-            .padding(.vertical, compact ? 3.5 : 6.5)
+            .padding(.horizontal, size.segmentInset)
+            .padding(.vertical, size.verticalInset)
             .background {
                 if isSelected {
                     Capsule(style: .continuous)
@@ -324,12 +336,14 @@ private struct GlassSegmentedOptionButton: View {
 
 enum GlassButtonSize {
     case compact
+    case medium
     case regular
     case large
 
     var height: CGFloat {
         switch self {
         case .compact: return 26
+        case .medium: return 30
         case .regular: return 32
         case .large: return 38
         }
@@ -338,6 +352,7 @@ enum GlassButtonSize {
     var horizontalPadding: CGFloat {
         switch self {
         case .compact: return 11
+        case .medium: return 13.5
         case .regular: return 15
         case .large: return 18
         }
@@ -346,6 +361,7 @@ enum GlassButtonSize {
     var fontSize: CGFloat {
         switch self {
         case .compact: return 11.5
+        case .medium: return 12
         case .regular: return 12.5
         case .large: return 13.5
         }
@@ -354,6 +370,7 @@ enum GlassButtonSize {
     var iconSize: CGFloat {
         switch self {
         case .compact: return 10.5
+        case .medium: return 11
         case .regular: return 11.5
         case .large: return 13
         }
@@ -635,7 +652,7 @@ struct GlassFilterTogglePill: View {
     let icon: String
     @Binding var isOn: Bool
     var tint: Color = Color(hex: 0x3B82F6)
-    var compact: Bool = false
+    var size: GlassPillSize = .regular
 
     @Environment(\.colorScheme) private var scheme
     @State private var isHovered = false
@@ -646,16 +663,16 @@ struct GlassFilterTogglePill: View {
                 isOn.toggle()
             }
         } label: {
-            HStack(spacing: compact ? 4 : 5.5) {
+            HStack(spacing: size == .compact ? 4 : 5.5) {
                 Image(systemName: icon)
-                    .font(.system(size: compact ? 10 : 11, weight: .semibold))
+                    .font(.system(size: size == .compact ? 10 : 11, weight: .semibold))
                 Text(title)
-                    .font(.system(size: compact ? 11 : 12, weight: isOn ? .semibold : .medium))
+                    .font(.system(size: size.toggleFont, weight: isOn ? .semibold : .medium))
                     .lineLimit(1)
             }
             .foregroundStyle(isOn ? (scheme == .dark ? Color(hex: 0x93C5FD) : tint) : (isHovered ? Color.primary : Color.secondary))
-            .padding(.horizontal, compact ? 8.5 : 11.5)
-            .frame(height: compact ? 27 : 32)
+            .padding(.horizontal, size.toggleInset)
+            .frame(height: size.toggleHeight)
             .background {
                 Capsule(style: .continuous)
                     .fill(
@@ -971,10 +988,12 @@ struct HeroKPITile: View {
 
 struct GradientHeroBanner<HeaderAccessory: View, Content: View>: View {
     let accentIndex: Int
+    var cornerRadius: CGFloat = 22
     @ViewBuilder let headerAccessory: HeaderAccessory
     @ViewBuilder let content: Content
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         VStack(alignment: .leading, spacing: 14) {
             headerAccessory
             content
@@ -982,11 +1001,11 @@ struct GradientHeroBanner<HeaderAccessory: View, Content: View>: View {
         .padding(20)
         .background {
             ZStack {
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                shape
                     .fill(GitXTheme.accentGradient(for: accentIndex))
 
                 // Subtle glossy sheen
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                shape
                     .fill(
                         LinearGradient(
                             colors: [Color.white.opacity(0.22), Color.clear, Color.black.opacity(0.10)],
@@ -1004,7 +1023,7 @@ struct GradientHeroBanner<HeaderAccessory: View, Content: View>: View {
             )
         }
         .overlay {
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
+            shape
                 .strokeBorder(Color.white.opacity(0.28), lineWidth: 1)
         }
     }

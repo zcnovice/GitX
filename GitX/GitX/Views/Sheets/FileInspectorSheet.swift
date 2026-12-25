@@ -508,7 +508,7 @@ struct FileInspectorSheet: View {
                     icon: "arrow.triangle.swap",
                     isOn: $vm.followRenames,
                     tint: accent,
-                    compact: true
+                    size: .compact
                 )
                 .onChange(of: vm.followRenames) { _, _ in
                     Task { await vm.loadHistory(reset: true) }
@@ -603,7 +603,7 @@ struct FileInspectorSheet: View {
                                     set: { vm.setDetailMode($0) }
                                 ),
                                 label: { $0.title(in: lang) },
-                                compact: true
+                                size: .compact
                             )
                             .fixedSize(horizontal: true, vertical: false)
 

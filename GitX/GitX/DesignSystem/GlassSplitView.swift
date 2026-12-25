@@ -6,6 +6,14 @@ enum GlassSplitAxis {
     case vertical
 }
 
+enum GlassSplitFocus: String, CaseIterable, Identifiable, Codable, Sendable {
+    case firstOnly
+    case both
+    case secondOnly
+
+    var id: String { rawValue }
+}
+
 enum GlassSplitSizing {
     /// Maintains a preferred ratio of usable space when the container resizes.
     case proportional(defaultFraction: CGFloat)
@@ -146,12 +154,14 @@ struct GlassSplitView<First: View, Second: View>: View {
     var minFirst: CGFloat = 180
     var minSecond: CGFloat = 180
     var spacing: CGFloat = 12
+    var focus: GlassSplitFocus = .both
+    /// Fraction for proportional layouts, points for fixed layouts. Persist only when dragging ends.
+    var preferredSize: Binding<CGFloat?>? = nil
     var accentColor: Color = Color(hex: 0x3B82F6)
     @ViewBuilder let first: () -> First
     @ViewBuilder let second: () -> Second
 
-    @State private var storedFraction: CGFloat?
-    @State private var storedFirstSize: CGFloat?
+    @State private var localSize: CGFloat?
     @State private var dragStartFirstSize: CGFloat?
     @State private var coordinateSpaceId = UUID()
 
@@ -162,74 +172,57 @@ struct GlassSplitView<First: View, Second: View>: View {
             let totalLength = axis == .horizontal ? totalWidth : totalHeight
             let sizes = resolvedSizes(for: totalLength)
 
-            Group {
-                if axis == .horizontal {
-                    HStack(spacing: 0) {
-                        first()
-                            .frame(width: sizes.first, height: totalHeight)
-                        GlassSplitResizeHandle(
-                            axis: .horizontal,
-                            hitThickness: spacing,
-                            crossLength: totalHeight,
-                            accentColor: accentColor,
-                            coordinateSpaceName: coordinateSpaceId,
-                            onDragChanged: { delta in
-                                let base = dragStartFirstSize ?? sizes.first
-                                if dragStartFirstSize == nil {
-                                    dragStartFirstSize = sizes.first
-                                }
-                                updateSplit(targetFirstSize: base + delta, totalLength: totalLength)
-                            },
-                            onDragEnded: {
-                                dragStartFirstSize = nil
-                            },
-                            onDoubleClick: {
-                                resetSplit()
-                            }
-                        )
-                        .zIndex(4)
-                        second()
-                            .frame(width: sizes.second, height: totalHeight)
-                    }
-                } else {
-                    VStack(spacing: 0) {
-                        first()
-                            .frame(width: totalWidth, height: sizes.first)
-                        GlassSplitResizeHandle(
-                            axis: .vertical,
-                            hitThickness: spacing,
-                            crossLength: totalWidth,
-                            accentColor: accentColor,
-                            coordinateSpaceName: coordinateSpaceId,
-                            onDragChanged: { delta in
-                                let base = dragStartFirstSize ?? sizes.first
-                                if dragStartFirstSize == nil {
-                                    dragStartFirstSize = sizes.first
-                                }
-                                updateSplit(targetFirstSize: base + delta, totalLength: totalLength)
-                            },
-                            onDragEnded: {
-                                dragStartFirstSize = nil
-                            },
-                            onDoubleClick: {
-                                resetSplit()
-                            }
-                        )
-                        .zIndex(4)
-                        second()
-                            .frame(width: totalWidth, height: sizes.second)
-                    }
+            let horizontal = axis == .horizontal
+            let layout = horizontal ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
+            let firstLength = focus == .firstOnly ? totalLength : sizes.first
+            let secondLength = focus == .secondOnly ? totalLength : sizes.second
+
+            // Keep both subtrees mounted. Replacing a pane on focus changes loses
+            // its text editor draft, scroll position and nested split state.
+            layout {
+                first()
+                    .frame(width: horizontal ? firstLength : totalWidth, height: horizontal ? totalHeight : firstLength)
+                    .splitPaneHidden(focus == .secondOnly, horizontal: horizontal)
+
+                if focus == .both {
+                    GlassSplitResizeHandle(
+                        axis: axis,
+                        hitThickness: spacing,
+                        crossLength: horizontal ? totalHeight : totalWidth,
+                        accentColor: accentColor,
+                        coordinateSpaceName: coordinateSpaceId,
+                        onDragChanged: { delta in
+                            let base = dragStartFirstSize ?? sizes.first
+                            dragStartFirstSize = base
+                            updateSplit(targetFirstSize: base + delta, totalLength: totalLength)
+                        },
+                        onDragEnded: finishDrag,
+                        onDoubleClick: resetSplit
+                    )
+                    .zIndex(4)
                 }
+
+                second()
+                    .frame(width: horizontal ? secondLength : totalWidth, height: horizontal ? totalHeight : secondLength)
+                    .splitPaneHidden(focus == .firstOnly, horizontal: horizontal)
             }
             .frame(width: totalWidth, height: totalHeight, alignment: .topLeading)
         }
         .coordinateSpace(name: coordinateSpaceId)
     }
 
+    private func finishDrag() {
+        dragStartFirstSize = nil
+        if let preferredSize, let localSize {
+            preferredSize.wrappedValue = localSize
+            self.localSize = nil
+        }
+    }
+
     private func resetSplit() {
         withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
-            storedFraction = nil
-            storedFirstSize = nil
+            localSize = nil
+            preferredSize?.wrappedValue = nil
         }
     }
 
@@ -237,15 +230,16 @@ struct GlassSplitView<First: View, Second: View>: View {
         let usable = max(0, totalLength - spacing)
         guard usable > 0 else { return (0, 0) }
 
+        let preference = localSize ?? preferredSize?.wrappedValue
         let desired: CGFloat
         let upperLimit: CGFloat
         switch sizing {
         case let .proportional(defaultFraction):
-            let fraction = storedFraction ?? defaultFraction
+            let fraction = preference ?? defaultFraction
             desired = usable * fraction
             upperLimit = usable
         case let .fixedFirst(defaultSize, maxFirst):
-            desired = storedFirstSize ?? defaultSize
+            desired = preference ?? defaultSize
             upperLimit = maxFirst ?? usable
         }
 
@@ -272,9 +266,9 @@ struct GlassSplitView<First: View, Second: View>: View {
 
         switch sizing {
         case .proportional:
-            storedFraction = clamped / usable
+            localSize = clamped / usable
         case .fixedFirst:
-            storedFirstSize = clamped
+            localSize = clamped
         }
     }
 
@@ -288,5 +282,16 @@ struct GlassSplitView<First: View, Second: View>: View {
         let low = minFirst
         let high = max(low, min(upperLimit, usable - minSecond))
         return (low, high)
+    }
+}
+
+private extension View {
+    func splitPaneHidden(_ hidden: Bool, horizontal: Bool) -> some View {
+        // Collapse only the outer frame, without giving the contents a zero-sized viewport.
+        frame(width: hidden && horizontal ? 0 : nil, height: hidden && !horizontal ? 0 : nil)
+            .opacity(hidden ? 0 : 1)
+            .allowsHitTesting(!hidden)
+            .accessibilityHidden(hidden)
+            .disabled(hidden)
     }
 }

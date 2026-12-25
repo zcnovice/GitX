@@ -639,6 +639,14 @@ final class AppStore {
         }
     }
 
+    func loadHistoryLayout(for repoId: UUID) -> HistoryPaneLayout {
+        persistence.loadHistoryLayout(for: repoId)
+    }
+
+    func saveHistoryLayout(_ layout: HistoryPaneLayout, for repoId: UUID) {
+        persistence.saveHistoryLayout(layout, for: repoId)
+    }
+
     func loadChangeListState(for repoId: UUID) -> RepoChangeListState {
         persistence.loadChangeListState(for: repoId)
     }
@@ -1162,6 +1170,7 @@ final class AppStore {
 
         persistence.deleteRepoIcon(fileName: repo.iconFileName)
         persistence.deleteChangeListState(for: repo.id)
+        persistence.deleteHistoryLayout(for: repo.id)
         repositories.removeAll { $0.id == repo.id }
         statusSummaries.removeValue(forKey: repo.id)
         workspaceCache.removeValue(forKey: repo.id)?.stopWatching()
@@ -1209,6 +1218,7 @@ final class AppStore {
         }
         for id in idsToRemove {
             persistence.deleteChangeListState(for: id)
+            persistence.deleteHistoryLayout(for: id)
             statusSummaries.removeValue(forKey: id)
             workspaceCache.removeValue(forKey: id)?.stopWatching()
         }

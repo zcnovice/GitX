@@ -20,7 +20,7 @@ struct RepositoryWorkspaceView: View {
                 workspaceHeader(density: headerDensity)
                     .padding(.horizontal, 16)
                     .padding(.top, 12)
-                    .padding(.bottom, 10)
+                    .padding(.bottom, 12)
 
                 if model.hasActiveOperationOrConflicts {
                     operationBanner
@@ -79,7 +79,10 @@ struct RepositoryWorkspaceView: View {
                                         .padding(.bottom, 14)
                                         .transition(.move(edge: .leading).combined(with: .opacity))
                                 }
-                                ChangesView(model: model)
+                                ChangesView(
+                                    model: model,
+                                    leadingInset: store.showRepoRefDrawer ? 12 : 16
+                                )
                                     .frame(minWidth: 0, maxWidth: .infinity)
                             }
                         case .history:
@@ -90,7 +93,10 @@ struct RepositoryWorkspaceView: View {
                                         .padding(.bottom, 14)
                                         .transition(.move(edge: .leading).combined(with: .opacity))
                                 }
-                                HistoryView(model: model)
+                                HistoryView(
+                                    model: model,
+                                    leadingInset: store.showRepoRefDrawer ? 12 : 16
+                                )
                                     .frame(minWidth: 0, maxWidth: .infinity)
                             }
                         case .branches:
@@ -422,7 +428,7 @@ struct RepositoryWorkspaceView: View {
                         return tab.title(in: lang)
                     },
                     icon: { $0.icon },
-                    compact: isCompact
+                    size: isCompact ? .compact : .regular
                 )
 
                 if model.selectedTab == .changes || model.selectedTab == .history {
@@ -437,9 +443,16 @@ struct RepositoryWorkspaceView: View {
                                 }
                             }
                         ),
-                        compact: isCompact
+                        size: isCompact ? .compact : .regular
                     )
                     .help(lang.t("显示/隐藏分支与贮藏侧栏 (⌥⌘B)", "Show/Hide Branches & Stashes Drawer (⌥⌘B)"))
+                }
+
+                if model.selectedTab == .history {
+                    HistoryPaneFocusSwitcher(
+                        focus: $model.historyLayout.focus,
+                        compact: isCompact
+                    )
                 }
 
                 Spacer(minLength: 4)
