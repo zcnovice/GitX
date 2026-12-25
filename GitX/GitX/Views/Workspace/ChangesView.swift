@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ChangesView: View {
     @Bindable var model: RepositoryWorkspaceModel
+    var leadingInset: CGFloat = 16
     @Environment(\.colorScheme) private var scheme
     @Environment(\.appLanguage) private var lang
     @State private var confirmDialog: GlassConfirmDialogData?
@@ -21,133 +22,142 @@ struct ChangesView: View {
             spacing: 12,
             accentColor: GitXTheme.accentColor(for: model.repository.accentIndex)
         ) {
-            // Left: Mode switcher + Filter + File lists + isolated Commit Composer
-            VStack(spacing: 10) {
-                GlassPillSegmentedControl(
-                    options: ChangesViewMode.allCases,
-                    selection: Binding(
-                        get: { model.changesViewMode },
-                        set: { newMode in
-                            withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
-                                model.setChangesViewMode(newMode)
+            // Left: Integrated Changes Card (mode switcher + filter + file lists) + isolated Commit Composer
+            VStack(spacing: 12) {
+                VStack(spacing: 0) {
+                    VStack(spacing: 8) {
+                        GlassPillSegmentedControl(
+                            options: ChangesViewMode.allCases,
+                            selection: Binding(
+                                get: { model.changesViewMode },
+                                set: { newMode in
+                                    withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                                        model.setChangesViewMode(newMode)
+                                    }
+                                }
+                            ),
+                            label: { $0.title(in: lang) },
+                            icon: { $0.icon },
+                            fullWidth: true,
+                            compact: true
+                        )
+
+                        HStack(spacing: 6) {
+                            HStack(spacing: 6) {
+                                Image(systemName: "magnifyingglass")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(.secondary)
+                                TextField(lang.t("过滤文件...", "Filter files..."), text: $model.fileFilterText)
+                                    .textFieldStyle(.plain)
+                                    .font(.system(size: 11.5))
                             }
-                        }
-                    ),
-                    label: { $0.title(in: lang) },
-                    icon: { $0.icon },
-                    fullWidth: true
-                )
-
-                HStack(spacing: 8) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "magnifyingglass")
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(.secondary)
-                        TextField(lang.t("过滤文件...", "Filter files..."), text: $model.fileFilterText)
-                            .textFieldStyle(.plain)
-                            .font(.system(size: 12))
-                    }
-                    .padding(.horizontal, 10)
-                    .frame(height: 30)
-                    .background(GitXTheme.cardSurface(scheme: scheme), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            .strokeBorder(GitXTheme.cardBorder(scheme: scheme), lineWidth: 1)
-                    }
-
-                    Button {
-                        model.setUseTreeView(!model.useTreeView)
-                    } label: {
-                        Image(systemName: model.useTreeView ? "list.bullet" : "folder.fill")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(model.useTreeView ? GitXTheme.accentColor(for: model.repository.accentIndex) : .secondary)
-                            .frame(width: 30, height: 30)
-                            .background(
-                                model.useTreeView
-                                    ? GitXTheme.accentColor(for: model.repository.accentIndex).opacity(scheme == .dark ? 0.20 : 0.12)
-                                    : GitXTheme.cardSurface(scheme: scheme),
-                                in: RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            )
+                            .padding(.horizontal, 9)
+                            .frame(height: 28)
+                            .background(GitXTheme.subtleFill(scheme: scheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                             .overlay {
-                                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                    .strokeBorder(
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .strokeBorder(GitXTheme.cardBorder(scheme: scheme), lineWidth: 1)
+                            }
+
+                            Button {
+                                model.setUseTreeView(!model.useTreeView)
+                            } label: {
+                                Image(systemName: model.useTreeView ? "list.bullet" : "folder.fill")
+                                    .font(.system(size: 11.5, weight: .medium))
+                                    .foregroundStyle(model.useTreeView ? GitXTheme.accentColor(for: model.repository.accentIndex) : .secondary)
+                                    .frame(width: 28, height: 28)
+                                    .background(
                                         model.useTreeView
-                                            ? GitXTheme.accentColor(for: model.repository.accentIndex).opacity(0.35)
-                                            : GitXTheme.cardBorder(scheme: scheme),
-                                        lineWidth: 1
+                                            ? GitXTheme.accentColor(for: model.repository.accentIndex).opacity(scheme == .dark ? 0.20 : 0.12)
+                                            : GitXTheme.subtleFill(scheme: scheme),
+                                        in: RoundedRectangle(cornerRadius: 8, style: .continuous)
                                     )
-                            }
-                    }
-                    .buttonStyle(.plain)
-                    .help(model.useTreeView ? lang.t("切换为平铺列表", "Switch to Flat List") : lang.t("切换为目录树视图", "Switch to Tree View"))
-
-                    if isChangeListMode {
-                        Button {
-                            model.moveAfterCreatePaths = []
-                            model.showCreateChangeListSheet = true
-                        } label: {
-                            Image(systemName: "plus")
-                                .font(.system(size: 12.5, weight: .semibold))
-                                .foregroundStyle(GitXTheme.accentColor(for: model.repository.accentIndex))
-                                .frame(width: 30, height: 30)
-                                .background(GitXTheme.cardSurface(scheme: scheme), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                                .overlay {
-                                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                        .strokeBorder(GitXTheme.cardBorder(scheme: scheme), lineWidth: 1)
-                                }
-                        }
-                        .buttonStyle(.plain)
-                        .help(lang.t("新建变更列表", "New Changelist"))
-                    }
-                }
-
-                // File sections (virtualized LazyVStack) + right-clickable blank area below
-                GeometryReader { scrollGeo in
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 0) {
-                            LazyVStack(alignment: .leading, spacing: 12) {
-                                if isChangeListMode {
-                                    ForEach(model.changeListSections) { section in
-                                        changeListCard(section)
+                                    .overlay {
+                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            .strokeBorder(
+                                                model.useTreeView
+                                                    ? GitXTheme.accentColor(for: model.repository.accentIndex).opacity(0.35)
+                                                    : GitXTheme.cardBorder(scheme: scheme),
+                                                lineWidth: 1
+                                            )
                                     }
-                                    if !model.allUnversionedFiles.isEmpty || hoveredDropUnversioned {
-                                        unversionedFilesCard
-                                    }
-                                } else {
-                                    fileSection(
-                                        title: lang.t("已暂存 (Staged)", "Staged"),
-                                        files: model.stagedFiles,
-                                        treeRows: model.stagedTreeRows,
-                                        staged: true,
-                                        accent: Color(hex: 0x10B981),
-                                        bulkTitle: lang.t("全部取消", "Unstage All"),
-                                        bulkAction: { Task { await model.unstageAll() } }
-                                    )
-
-                                    fileSection(
-                                        title: lang.t("未暂存 / 未跟踪", "Unstaged / Untracked"),
-                                        files: model.unstagedFiles,
-                                        treeRows: model.unstagedTreeRows,
-                                        staged: false,
-                                        accent: Color(hex: 0xF06A4E),
-                                        bulkTitle: lang.t("全部暂存", "Stage All"),
-                                        bulkAction: { Task { await model.stageAll() } }
-                                    )
-                                }
                             }
-                            .padding(.vertical, 2)
+                            .buttonStyle(.plain)
+                            .help(model.useTreeView ? lang.t("切换为平铺列表", "Switch to Flat List") : lang.t("切换为目录树视图", "Switch to Tree View"))
 
-                            Color.clear
-                                .frame(maxWidth: .infinity, minHeight: 40, maxHeight: .infinity)
-                                .contentShape(Rectangle())
-                                .glassContextMenu {
-                                    changesBlankAreaMenuContent
+                            if isChangeListMode {
+                                Button {
+                                    model.moveAfterCreatePaths = []
+                                    model.showCreateChangeListSheet = true
+                                } label: {
+                                    Image(systemName: "plus")
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .foregroundStyle(GitXTheme.accentColor(for: model.repository.accentIndex))
+                                        .frame(width: 28, height: 28)
+                                        .background(GitXTheme.subtleFill(scheme: scheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                        .overlay {
+                                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                .strokeBorder(GitXTheme.cardBorder(scheme: scheme), lineWidth: 1)
+                                        }
                                 }
+                                .buttonStyle(.plain)
+                                .help(lang.t("新建变更列表", "New Changelist"))
+                            }
                         }
-                        .frame(minHeight: max(0, scrollGeo.size.height), alignment: .top)
                     }
+                    .padding(10)
+
+                    GlassHairlineDivider()
+
+                    // File sections (virtualized LazyVStack) + right-clickable blank area below
+                    GeometryReader { scrollGeo in
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 0) {
+                                LazyVStack(alignment: .leading, spacing: 8) {
+                                    if isChangeListMode {
+                                        ForEach(model.changeListSections) { section in
+                                            changeListCard(section)
+                                        }
+                                        if !model.allUnversionedFiles.isEmpty || hoveredDropUnversioned {
+                                            unversionedFilesCard
+                                        }
+                                    } else {
+                                        fileSection(
+                                            title: lang.t("已暂存 (Staged)", "Staged"),
+                                            files: model.stagedFiles,
+                                            treeRows: model.stagedTreeRows,
+                                            staged: true,
+                                            accent: Color(hex: 0x10B981),
+                                            bulkTitle: lang.t("全部取消", "Unstage All"),
+                                            bulkAction: { Task { await model.unstageAll() } }
+                                        )
+
+                                        fileSection(
+                                            title: lang.t("未暂存 / 未跟踪", "Unstaged / Untracked"),
+                                            files: model.unstagedFiles,
+                                            treeRows: model.unstagedTreeRows,
+                                            staged: false,
+                                            accent: Color(hex: 0xF06A4E),
+                                            bulkTitle: lang.t("全部暂存", "Stage All"),
+                                            bulkAction: { Task { await model.stageAll() } }
+                                        )
+                                    }
+                                }
+                                .padding(8)
+
+                                Color.clear
+                                    .frame(maxWidth: .infinity, minHeight: 40, maxHeight: .infinity)
+                                    .contentShape(Rectangle())
+                                    .glassContextMenu {
+                                        changesBlankAreaMenuContent
+                                    }
+                            }
+                            .frame(minHeight: max(0, scrollGeo.size.height), alignment: .top)
+                        }
+                    }
+                    .frame(maxHeight: .infinity)
                 }
-                .frame(maxHeight: .infinity)
+                .glassCard(cornerRadius: 16, padding: 0)
 
                 // Isolated subview so typing never re-renders file lists or DiffView
                 CommitComposerView(model: model)
@@ -199,11 +209,12 @@ struct ChangesView: View {
                         .foregroundStyle(.secondary)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .glassCard(cornerRadius: 18, padding: 20)
+                    .glassCard(cornerRadius: 16, padding: 20)
                 }
             }
         }
-        .padding(.horizontal, 16)
+        .padding(.leading, leadingInset)
+        .padding(.trailing, 16)
         .padding(.bottom, 14)
         .sheet(item: $confirmDialog) { data in
             GlassConfirmSheet(data: data)
@@ -504,17 +515,15 @@ struct ChangesView: View {
                 }
             }
         }
-        .glassCard(cornerRadius: 14, padding: 10)
+        .padding(8)
+        .background(
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .fill(isDropTargeted ? accent.opacity(scheme == .dark ? 0.14 : 0.08) : GitXTheme.subtleFill(scheme: scheme).opacity(0.45))
+        )
         .overlay {
-            if isDropTargeted {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(accent, lineWidth: 1.8)
-                    .background(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .fill(accent.opacity(scheme == .dark ? 0.12 : 0.08))
-                    )
-                    .allowsHitTesting(false)
-            }
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .strokeBorder(isDropTargeted ? accent : GitXTheme.cardBorder(scheme: scheme).opacity(0.65), lineWidth: isDropTargeted ? 1.6 : 0.75)
+                .allowsHitTesting(false)
         }
         .dropDestination(for: String.self) { droppedPaths, _ in
             guard !droppedPaths.isEmpty else { return false }
@@ -888,17 +897,15 @@ struct ChangesView: View {
                 }
             }
         }
-        .glassCard(cornerRadius: 14, padding: 10)
+        .padding(8)
+        .background(
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .fill(hoveredDropUnversioned ? accent.opacity(scheme == .dark ? 0.14 : 0.08) : GitXTheme.subtleFill(scheme: scheme).opacity(0.45))
+        )
         .overlay {
-            if hoveredDropUnversioned {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(accent, lineWidth: 1.8)
-                    .background(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .fill(accent.opacity(scheme == .dark ? 0.12 : 0.08))
-                    )
-                    .allowsHitTesting(false)
-            }
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .strokeBorder(hoveredDropUnversioned ? accent : GitXTheme.cardBorder(scheme: scheme).opacity(0.65), lineWidth: hoveredDropUnversioned ? 1.6 : 0.75)
+                .allowsHitTesting(false)
         }
         .dropDestination(for: String.self) { droppedPaths, _ in
             let untrackedSet = Set(model.changes.filter(\.isUntracked).map(\.path))
@@ -1320,7 +1327,16 @@ struct ChangesView: View {
                 }
             }
         }
-        .glassCard(cornerRadius: 14, padding: 10)
+        .padding(8)
+        .background(
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .fill(GitXTheme.subtleFill(scheme: scheme).opacity(0.45))
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .strokeBorder(GitXTheme.cardBorder(scheme: scheme).opacity(0.65), lineWidth: 0.75)
+                .allowsHitTesting(false)
+        }
     }
 
     private func fileRow(_ file: GitFileChange, staged: Bool, indent: CGFloat = 0) -> some View {
@@ -1537,7 +1553,7 @@ private struct CommitComposerView: View {
                 .keyboardShortcut(.return, modifiers: .command)
             }
         }
-        .glassCard(cornerRadius: 14, padding: 13)
+        .glassCard(cornerRadius: 16, padding: 13)
     }
 }
 

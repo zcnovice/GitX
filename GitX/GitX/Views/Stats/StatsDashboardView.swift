@@ -55,10 +55,21 @@ struct StatsDashboardView: View {
         }
     }
 
+    private var isSingleRepo: Bool {
+        if case .singleRepo = mode { return true }
+        return false
+    }
+
+    private var sectionSpacing: CGFloat { isSingleRepo ? 12 : 18 }
+    private var horizontalPadding: CGFloat { isSingleRepo ? 16 : 24 }
+    private var topPadding: CGFloat { isSingleRepo ? 0 : 18 }
+    private var cardCornerRadius: CGFloat { isSingleRepo ? 16 : 20 }
+    private var heroCornerRadius: CGFloat { isSingleRepo ? 16 : 22 }
+
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                GradientHeroBanner(accentIndex: accentIndex) {
+            VStack(alignment: .leading, spacing: sectionSpacing) {
+                GradientHeroBanner(accentIndex: accentIndex, cornerRadius: heroCornerRadius) {
                     HStack {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(titleText)
@@ -175,10 +186,10 @@ struct StatsDashboardView: View {
                         .background(GitXTheme.subtleFill(scheme: scheme), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
                 }
-                .glassCard(cornerRadius: 20, padding: 18, shadowStyle: .lightweight())
+                .glassCard(cornerRadius: cardCornerRadius, padding: 18, shadowStyle: .lightweight())
 
                 if let stats {
-                    HStack(alignment: .top, spacing: 16) {
+                    HStack(alignment: .top, spacing: isSingleRepo ? 12 : 16) {
                         // Weekly Trend Chart (Swift Charts)
                         VStack(alignment: .leading, spacing: 12) {
                             Label(lang.t("近 12 周提交趋势", "12-Week Commit Trend"), systemImage: "chart.bar.fill")
@@ -197,7 +208,7 @@ struct StatsDashboardView: View {
                             .frame(height: 210)
                             .drawingGroup()
                         }
-                        .glassCard(cornerRadius: 20, padding: 18, shadowStyle: .lightweight())
+                        .glassCard(cornerRadius: cardCornerRadius, padding: 18, shadowStyle: .lightweight())
                         .frame(maxWidth: .infinity)
 
                         // Right Card: Global Repo Distribution OR Single Repo Authors
@@ -240,7 +251,7 @@ struct StatsDashboardView: View {
                                     }
                                 }
                             }
-                            .glassCard(cornerRadius: 20, padding: 18, shadowStyle: .lightweight())
+                            .glassCard(cornerRadius: cardCornerRadius, padding: 18, shadowStyle: .lightweight())
                             .frame(maxWidth: .infinity)
 
                         case .singleRepo:
@@ -274,7 +285,7 @@ struct StatsDashboardView: View {
                                     }
                                 }
                             }
-                            .glassCard(cornerRadius: 20, padding: 18, shadowStyle: .lightweight())
+                            .glassCard(cornerRadius: cardCornerRadius, padding: 18, shadowStyle: .lightweight())
                             .frame(maxWidth: .infinity)
                         }
                     }
@@ -311,12 +322,12 @@ struct StatsDashboardView: View {
                                 }
                             }
                         }
-                        .glassCard(cornerRadius: 20, padding: 18, shadowStyle: .lightweight())
+                        .glassCard(cornerRadius: cardCornerRadius, padding: 18, shadowStyle: .lightweight())
                     }
                 }
             }
-            .padding(.horizontal, 24)
-            .padding(.top, 18)
+            .padding(.horizontal, horizontalPadding)
+            .padding(.top, topPadding)
             .padding(.bottom, modeBottomPadding)
         }
         .onScrollPhaseChange { _, newPhase in
@@ -333,7 +344,7 @@ struct StatsDashboardView: View {
     private var modeBottomPadding: CGFloat {
         switch mode {
         case .global: return 92
-        case .singleRepo: return 28
+        case .singleRepo: return 14
         }
     }
 }

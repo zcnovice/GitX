@@ -6,6 +6,14 @@ enum GlassSplitAxis {
     case vertical
 }
 
+enum GlassSplitFocus: String, CaseIterable, Identifiable {
+    case firstOnly
+    case both
+    case secondOnly
+
+    var id: String { rawValue }
+}
+
 enum GlassSplitSizing {
     /// Maintains a preferred ratio of usable space when the container resizes.
     case proportional(defaultFraction: CGFloat)
@@ -146,6 +154,7 @@ struct GlassSplitView<First: View, Second: View>: View {
     var minFirst: CGFloat = 180
     var minSecond: CGFloat = 180
     var spacing: CGFloat = 12
+    var focus: GlassSplitFocus = .both
     var accentColor: Color = Color(hex: 0x3B82F6)
     @ViewBuilder let first: () -> First
     @ViewBuilder let second: () -> Second
@@ -163,61 +172,70 @@ struct GlassSplitView<First: View, Second: View>: View {
             let sizes = resolvedSizes(for: totalLength)
 
             Group {
-                if axis == .horizontal {
-                    HStack(spacing: 0) {
-                        first()
-                            .frame(width: sizes.first, height: totalHeight)
-                        GlassSplitResizeHandle(
-                            axis: .horizontal,
-                            hitThickness: spacing,
-                            crossLength: totalHeight,
-                            accentColor: accentColor,
-                            coordinateSpaceName: coordinateSpaceId,
-                            onDragChanged: { delta in
-                                let base = dragStartFirstSize ?? sizes.first
-                                if dragStartFirstSize == nil {
-                                    dragStartFirstSize = sizes.first
+                switch focus {
+                case .firstOnly:
+                    first()
+                        .frame(width: totalWidth, height: totalHeight)
+                case .secondOnly:
+                    second()
+                        .frame(width: totalWidth, height: totalHeight)
+                case .both:
+                    if axis == .horizontal {
+                        HStack(spacing: 0) {
+                            first()
+                                .frame(width: sizes.first, height: totalHeight)
+                            GlassSplitResizeHandle(
+                                axis: .horizontal,
+                                hitThickness: spacing,
+                                crossLength: totalHeight,
+                                accentColor: accentColor,
+                                coordinateSpaceName: coordinateSpaceId,
+                                onDragChanged: { delta in
+                                    let base = dragStartFirstSize ?? sizes.first
+                                    if dragStartFirstSize == nil {
+                                        dragStartFirstSize = sizes.first
+                                    }
+                                    updateSplit(targetFirstSize: base + delta, totalLength: totalLength)
+                                },
+                                onDragEnded: {
+                                    dragStartFirstSize = nil
+                                },
+                                onDoubleClick: {
+                                    resetSplit()
                                 }
-                                updateSplit(targetFirstSize: base + delta, totalLength: totalLength)
-                            },
-                            onDragEnded: {
-                                dragStartFirstSize = nil
-                            },
-                            onDoubleClick: {
-                                resetSplit()
-                            }
-                        )
-                        .zIndex(4)
-                        second()
-                            .frame(width: sizes.second, height: totalHeight)
-                    }
-                } else {
-                    VStack(spacing: 0) {
-                        first()
-                            .frame(width: totalWidth, height: sizes.first)
-                        GlassSplitResizeHandle(
-                            axis: .vertical,
-                            hitThickness: spacing,
-                            crossLength: totalWidth,
-                            accentColor: accentColor,
-                            coordinateSpaceName: coordinateSpaceId,
-                            onDragChanged: { delta in
-                                let base = dragStartFirstSize ?? sizes.first
-                                if dragStartFirstSize == nil {
-                                    dragStartFirstSize = sizes.first
+                            )
+                            .zIndex(4)
+                            second()
+                                .frame(width: sizes.second, height: totalHeight)
+                        }
+                    } else {
+                        VStack(spacing: 0) {
+                            first()
+                                .frame(width: totalWidth, height: sizes.first)
+                            GlassSplitResizeHandle(
+                                axis: .vertical,
+                                hitThickness: spacing,
+                                crossLength: totalWidth,
+                                accentColor: accentColor,
+                                coordinateSpaceName: coordinateSpaceId,
+                                onDragChanged: { delta in
+                                    let base = dragStartFirstSize ?? sizes.first
+                                    if dragStartFirstSize == nil {
+                                        dragStartFirstSize = sizes.first
+                                    }
+                                    updateSplit(targetFirstSize: base + delta, totalLength: totalLength)
+                                },
+                                onDragEnded: {
+                                    dragStartFirstSize = nil
+                                },
+                                onDoubleClick: {
+                                    resetSplit()
                                 }
-                                updateSplit(targetFirstSize: base + delta, totalLength: totalLength)
-                            },
-                            onDragEnded: {
-                                dragStartFirstSize = nil
-                            },
-                            onDoubleClick: {
-                                resetSplit()
-                            }
-                        )
-                        .zIndex(4)
-                        second()
-                            .frame(width: totalWidth, height: sizes.second)
+                            )
+                            .zIndex(4)
+                            second()
+                                .frame(width: totalWidth, height: sizes.second)
+                        }
                     }
                 }
             }

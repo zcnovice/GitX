@@ -142,7 +142,7 @@ struct BranchesStashesView: View {
                         branchRow(branch)
                     }
                 }
-                .glassCard(cornerRadius: 18, padding: 14)
+                .glassCard(cornerRadius: 16, padding: 14)
 
                 if !model.remoteBranches.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
@@ -152,7 +152,7 @@ struct BranchesStashesView: View {
                             branchRow(branch)
                         }
                     }
-                    .glassCard(cornerRadius: 18, padding: 14)
+                    .glassCard(cornerRadius: 16, padding: 14)
                 }
             }
         }
@@ -503,7 +503,7 @@ struct BranchesStashesView: View {
                     }
                 }
             }
-            .glassCard(cornerRadius: 18, padding: 14)
+            .glassCard(cornerRadius: 16, padding: 14)
         }
     }
 
@@ -521,7 +521,7 @@ struct BranchesStashesView: View {
                     }
                 }
             }
-            .glassCard(cornerRadius: 18, padding: 14)
+            .glassCard(cornerRadius: 16, padding: 14)
         }
     }
 
@@ -822,7 +822,7 @@ struct BranchesStashesView: View {
                     }
                 }
             }
-            .glassCard(cornerRadius: 18, padding: 14)
+            .glassCard(cornerRadius: 16, padding: 14)
         }
     }
 }
