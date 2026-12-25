@@ -34,9 +34,12 @@ internal static class GitXPalette
     ];
 
     private static readonly Dictionary<uint, SolidColorBrush> BrushCache = [];
+    private static readonly Dictionary<(uint ColorKey, bool Dark), RadialGradientBrush> AmbientPrimaryCache = [];
     private static readonly LinearGradientBrush?[] RepoGradientCache = new LinearGradientBrush?[AccentPairs.Length];
     private static readonly SolidColorBrush?[] GraphBrushCache = new SolidColorBrush?[GraphColors.Length];
     private static LinearGradientBrush? heroOverviewGradient, heroStatsGradient;
+    private static LinearGradientBrush? sidebarLightGradient, sidebarDarkGradient;
+    private static RadialGradientBrush? ambientSecondaryLight, ambientSecondaryDark;
 
     public static readonly SolidColorBrush TransparentBrush = new(Colors.Transparent);
     public static readonly SolidColorBrush WhiteBrush = new(Colors.White);
@@ -144,13 +147,64 @@ internal static class GitXPalette
         GetBrush(dark ? Color.FromArgb(46, 0x4A, 0x8E, 0xF7) : Color.FromArgb(28, 0x3B, 0x82, 0xF6));
 
     public static SolidColorBrush CardBrush(bool dark) =>
-        GetBrush(dark ? Color.FromArgb(240, 0x16, 0x1A, 0x24) : Color.FromArgb(242, 0xFF, 0xFF, 0xFF));
+        GetBrush(dark ? Color.FromArgb(240, 0x16, 0x1B, 0x26) : Color.FromArgb(247, 0xFF, 0xFF, 0xFF));
 
     public static SolidColorBrush PillBrush(bool dark) =>
-        GetBrush(dark ? Color.FromArgb(255, 0x1D, 0x22, 0x30) : Color.FromArgb(255, 0xEF, 0xF2, 0xF8));
+        GetBrush(dark ? Color.FromArgb(255, 0x1C, 0x22, 0x30) : Color.FromArgb(255, 0xEE, 0xF1, 0xF7));
+
+    public static SolidColorBrush CardBorderBrush(bool dark) =>
+        GetBrush(dark ? Color.FromArgb(21, 255, 255, 255) : Color.FromArgb(11, 0x0F, 0x17, 0x2A));
 
     public static SolidColorBrush BorderBrush(bool dark) =>
-        GetBrush(dark ? Color.FromArgb(30, 255, 255, 255) : Color.FromArgb(18, 0, 0, 0));
+        GetBrush(dark ? Color.FromArgb(26, 255, 255, 255) : Color.FromArgb(16, 0x0F, 0x17, 0x2A));
+
+    public static LinearGradientBrush SidebarGradientBrush(bool dark)
+    {
+        if (dark)
+            return sidebarDarkGradient ??= MakeVerticalGradient(Color.FromArgb(255, 0x13, 0x16, 0x20), Color.FromArgb(255, 0x0E, 0x10, 0x18));
+        return sidebarLightGradient ??= MakeVerticalGradient(Color.FromArgb(255, 0xFC, 0xFD, 0xFF), Color.FromArgb(255, 0xF3, 0xF6, 0xFB));
+    }
+
+    private static LinearGradientBrush MakeVerticalGradient(Color start, Color end) => new()
+    {
+        StartPoint = new Point(0, 0),
+        EndPoint = new Point(0, 1),
+        GradientStops =
+        {
+            new GradientStop { Color = start, Offset = 0 },
+            new GradientStop { Color = end, Offset = 1 }
+        }
+    };
+
+    public static RadialGradientBrush MakeAmbientGlow(Color tint, byte peakAlpha, Point center, double radiusX, double radiusY) => new()
+    {
+        Center = center,
+        GradientOrigin = center,
+        RadiusX = radiusX,
+        RadiusY = radiusY,
+        MappingMode = BrushMappingMode.RelativeToBoundingBox,
+        GradientStops =
+        {
+            new GradientStop { Color = Color.FromArgb(peakAlpha, tint.R, tint.G, tint.B), Offset = 0 },
+            new GradientStop { Color = Color.FromArgb((byte)(peakAlpha / 3), tint.R, tint.G, tint.B), Offset = 0.6 },
+            new GradientStop { Color = Color.FromArgb(0, tint.R, tint.G, tint.B), Offset = 1 }
+        }
+    };
+
+    public static RadialGradientBrush AmbientPrimaryGlow(Color tint, bool dark)
+    {
+        uint key = ((uint)tint.R << 16) | ((uint)tint.G << 8) | tint.B;
+        if (!AmbientPrimaryCache.TryGetValue((key, dark), out var brush))
+        {
+            brush = MakeAmbientGlow(tint, dark ? (byte)40 : (byte)32, new Point(0.88, 0.08), 0.72, 0.68);
+            AmbientPrimaryCache[(key, dark)] = brush;
+        }
+        return brush;
+    }
+
+    public static RadialGradientBrush AmbientSecondaryGlow(bool dark) => dark
+        ? ambientSecondaryDark ??= MakeAmbientGlow(Color.FromArgb(255, 0x4A, 0x8E, 0xF7), 26, new Point(0.10, 0.06), 0.62, 0.56)
+        : ambientSecondaryLight ??= MakeAmbientGlow(Color.FromArgb(255, 0x4A, 0x8E, 0xF7), 18, new Point(0.10, 0.06), 0.62, 0.56);
 
     public static SolidColorBrush TextPrimary(bool dark) =>
         GetBrush(dark ? Color.FromArgb(255, 0xF3, 0xF4, 0xF6) : Color.FromArgb(255, 0x18, 0x1C, 0x26));

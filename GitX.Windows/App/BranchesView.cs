@@ -374,9 +374,10 @@ public sealed partial class MainWindow
 
         var card = new Border
         {
-            Background = GitXPalette.CardBrush(dark), BorderBrush = GitXPalette.BorderBrush(dark),
-            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14), Padding = new Thickness(14)
+            Background = GitXPalette.CardBrush(dark), BorderBrush = GitXPalette.CardBorderBrush(dark),
+            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(16), Padding = new Thickness(14)
         };
+        AttachCardShadow(card, 14f);
         var listPanel = new StackPanel { Spacing = 8 };
 
         StackPanel AddRow(string title, string subtitle, string? badge, params (string Label, Func<Task> Action, bool Danger)[] actions)

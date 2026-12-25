@@ -73,7 +73,7 @@ public sealed partial class MainWindow
                 HistoryVSplitter.Visibility = Visibility.Visible;
                 HistoryDetailsGrid.Visibility = Visibility.Visible;
                 HistoryGraphRow.Height = new GridLength(frac, GridUnitType.Star);
-                HistoryVSplitterRow.Height = new GridLength(10);
+                HistoryVSplitterRow.Height = new GridLength(12);
                 HistoryDetailsRow.Height = new GridLength(1.0 - frac, GridUnitType.Star);
                 break;
         }
@@ -144,7 +144,7 @@ public sealed partial class MainWindow
     private void HistoryVSplitterMoved(object sender, PointerRoutedEventArgs args)
     {
         if (!vSplitDragging) return;
-        double totalH = HistoryPane.ActualHeight - 10;
+        double totalH = HistoryPane.ActualHeight - 12;
         if (totalH <= 120) return;
         double deltaY = args.GetCurrentPoint(HistoryPane).Position.Y - vSplitStartY;
         double frac = Math.Clamp(vSplitStartFraction + deltaY / totalH,

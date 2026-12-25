@@ -21,13 +21,14 @@
             </DataTemplate>
             <ResourceDictionary.ThemeDictionaries>
                 <ResourceDictionary x:Key="Light">
-                    <SolidColorBrush x:Key="GitXCanvasBrush" Color="#FFF4F6FA" />
-                    <SolidColorBrush x:Key="GitXSidebarBrush" Color="#FFFAFBFD" />
-                    <SolidColorBrush x:Key="GitXCardBrush" Color="#F8FFFFFF" />
-                    <SolidColorBrush x:Key="GitXPillBrush" Color="#FFEDF0F7" />
+                    <SolidColorBrush x:Key="GitXCanvasBrush" Color="#FFF6F7FB" />
+                    <SolidColorBrush x:Key="GitXSidebarBrush" Color="#FFF9FAFD" />
+                    <SolidColorBrush x:Key="GitXCardBrush" Color="#F7FFFFFF" />
+                    <SolidColorBrush x:Key="GitXPillBrush" Color="#FFEEF1F7" />
                     <SolidColorBrush x:Key="GitXSurfaceHoverBrush" Color="#FFE4E9F4" />
-                    <SolidColorBrush x:Key="GitXBorderBrush" Color="#16000000" />
-                    <SolidColorBrush x:Key="GitXSubtleBorderBrush" Color="#10000000" />
+                    <SolidColorBrush x:Key="GitXCardBorderBrush" Color="#0B0F172A" />
+                    <SolidColorBrush x:Key="GitXBorderBrush" Color="#100F172A" />
+                    <SolidColorBrush x:Key="GitXSubtleBorderBrush" Color="#090F172A" />
                     <SolidColorBrush x:Key="GitXTextPrimaryBrush" Color="#FF181C26" />
                     <SolidColorBrush x:Key="GitXTextSecondaryBrush" Color="#FF6B7280" />
                     <SolidColorBrush x:Key="GitXAccentBrush" Color="#FF3B82F6" />
@@ -46,10 +47,10 @@
                     <SolidColorBrush x:Key="TextControlBackground" Color="#FFFFFFFF" />
                     <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="#FFFFFFFF" />
                     <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#FFFFFFFF" />
-                    <SolidColorBrush x:Key="TextControlBorderBrush" Color="#18000000" />
-                    <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="#28000000" />
+                    <SolidColorBrush x:Key="TextControlBorderBrush" Color="#100F172A" />
+                    <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="#1E0F172A" />
                     <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="#FF3B82F6" />
-                    <SolidColorBrush x:Key="TextControlElevationBorderBrush" Color="#18000000" />
+                    <SolidColorBrush x:Key="TextControlElevationBorderBrush" Color="#100F172A" />
                     <SolidColorBrush x:Key="TextControlElevationBorderFocusedBrush" Color="#FF3B82F6" />
                     <SolidColorBrush x:Key="ListViewItemSelectionIndicatorBrush" Color="#FF3B82F6" />
                     <SolidColorBrush x:Key="ListViewItemSelectionIndicatorPointerOverBrush" Color="#FF2563EB" />
@@ -68,11 +69,12 @@
                 <ResourceDictionary x:Key="Dark">
                     <SolidColorBrush x:Key="GitXCanvasBrush" Color="#FF0C0E14" />
                     <SolidColorBrush x:Key="GitXSidebarBrush" Color="#FF11141C" />
-                    <SolidColorBrush x:Key="GitXCardBrush" Color="#F0161A24" />
-                    <SolidColorBrush x:Key="GitXPillBrush" Color="#FF1D2230" />
+                    <SolidColorBrush x:Key="GitXCardBrush" Color="#F0161B26" />
+                    <SolidColorBrush x:Key="GitXPillBrush" Color="#FF1C2230" />
                     <SolidColorBrush x:Key="GitXSurfaceHoverBrush" Color="#FF262D3F" />
-                    <SolidColorBrush x:Key="GitXBorderBrush" Color="#1FFFFFFF" />
-                    <SolidColorBrush x:Key="GitXSubtleBorderBrush" Color="#14FFFFFF" />
+                    <SolidColorBrush x:Key="GitXCardBorderBrush" Color="#15FFFFFF" />
+                    <SolidColorBrush x:Key="GitXBorderBrush" Color="#1AFFFFFF" />
+                    <SolidColorBrush x:Key="GitXSubtleBorderBrush" Color="#10FFFFFF" />
                     <SolidColorBrush x:Key="GitXTextPrimaryBrush" Color="#FFF3F4F6" />
                     <SolidColorBrush x:Key="GitXTextSecondaryBrush" Color="#FF9CA3AF" />
                     <SolidColorBrush x:Key="GitXAccentBrush" Color="#FF4A8EF7" />
@@ -91,10 +93,10 @@
                     <SolidColorBrush x:Key="TextControlBackground" Color="#FF171B26" />
                     <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="#FF1C212E" />
                     <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#FF1A1F2B" />
-                    <SolidColorBrush x:Key="TextControlBorderBrush" Color="#22FFFFFF" />
-                    <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="#34FFFFFF" />
+                    <SolidColorBrush x:Key="TextControlBorderBrush" Color="#1AFFFFFF" />
+                    <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="#2CFFFFFF" />
                     <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="#FF4A8EF7" />
-                    <SolidColorBrush x:Key="TextControlElevationBorderBrush" Color="#22FFFFFF" />
+                    <SolidColorBrush x:Key="TextControlElevationBorderBrush" Color="#1AFFFFFF" />
                     <SolidColorBrush x:Key="TextControlElevationBorderFocusedBrush" Color="#FF4A8EF7" />
                     <SolidColorBrush x:Key="ListViewItemSelectionIndicatorBrush" Color="#FF4A8EF7" />
                     <SolidColorBrush x:Key="ListViewItemSelectionIndicatorPointerOverBrush" Color="#FF60A5FA" />

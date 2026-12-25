@@ -273,9 +273,9 @@ public sealed partial class MainWindow
                     Content = row, HorizontalAlignment = HorizontalAlignment.Stretch,
                     HorizontalContentAlignment = HorizontalAlignment.Stretch,
                     Padding = new Thickness(8, 5, 8, 5),
-                    CornerRadius = new CornerRadius(9),
+                    CornerRadius = new CornerRadius(10),
                     BorderThickness = new Thickness(active ? 1 : 0),
-                    BorderBrush = active ? GitXPalette.BorderBrush(dark) : null,
+                    BorderBrush = active ? GitXPalette.CardBorderBrush(dark) : null,
                     Background = active ? GitXPalette.CardBrush(dark) : GitXPalette.TransparentBrush
                 };
                 ToolTipService.SetToolTip(btn, p.Root);
@@ -323,9 +323,10 @@ public sealed partial class MainWindow
         var hero = new Border
         {
             Background = GitXPalette.HeroGradient(false),
-            CornerRadius = new CornerRadius(16),
+            CornerRadius = new CornerRadius(18),
             Padding = new Thickness(22, 18, 22, 18)
         };
+        AttachCardShadow(hero, 18f);
         var heroStack = new StackPanel { Spacing = 14 };
         var topRow = new Grid { ColumnSpacing = 12 };
         topRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -431,10 +432,11 @@ public sealed partial class MainWindow
         // 2. Cross-repo Heatmap card
         var heatCard = new Border
         {
-            Background = GitXPalette.CardBrush(dark), BorderBrush = GitXPalette.BorderBrush(dark),
-            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14),
+            Background = GitXPalette.CardBrush(dark), BorderBrush = GitXPalette.CardBorderBrush(dark),
+            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(16),
             Padding = new Thickness(18, 14, 18, 14)
         };
+        AttachCardShadow(heatCard, 14f);
         var heatStack = new StackPanel { Spacing = 10 };
         var heatHead = new Grid { ColumnSpacing = 8 };
         heatHead.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -533,7 +535,7 @@ public sealed partial class MainWindow
         filterRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(260) });
         var segBorder = new Border
         {
-            Background = GitXPalette.PillBrush(dark), BorderBrush = GitXPalette.BorderBrush(dark),
+            Background = GitXPalette.PillBrush(dark), BorderBrush = GitXPalette.CardBorderBrush(dark),
             BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14), Padding = new Thickness(3)
         };
         var seg = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
@@ -588,9 +590,10 @@ public sealed partial class MainWindow
         {
             var emptyCard = new Border
             {
-                Background = GitXPalette.CardBrush(dark), BorderBrush = GitXPalette.BorderBrush(dark),
-                BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14), Padding = new Thickness(32)
+                Background = GitXPalette.CardBrush(dark), BorderBrush = GitXPalette.CardBorderBrush(dark),
+                BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(16), Padding = new Thickness(32)
             };
+            AttachCardShadow(emptyCard, 14f);
             var st = new StackPanel { Spacing = 10, HorizontalAlignment = HorizontalAlignment.Center };
             st.Children.Add(new TextBlock
             {
@@ -693,10 +696,11 @@ public sealed partial class MainWindow
             {
                 Content = cardContent, HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                Background = GitXPalette.CardBrush(dark), BorderBrush = GitXPalette.BorderBrush(dark),
-                BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14),
+                Background = GitXPalette.CardBrush(dark), BorderBrush = GitXPalette.CardBorderBrush(dark),
+                BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(16),
                 Padding = new Thickness(14, 12, 14, 12)
             };
+            AttachCardShadow(cardBtn, 12f);
             cardBtn.Click += async (_, _) => await Execute(() => Switch(p.Root));
             cardBtn.ContextFlyout = LazyMenu(menu => AddProjectMenuItems(menu, p));
             Grid.SetRow(cardBtn, i / columns);

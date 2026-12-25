@@ -266,7 +266,7 @@ public sealed partial class MainWindow
                 Padding = new Thickness(8, 4, 4, 4),
                 CornerRadius = new CornerRadius(9),
                 BorderThickness = new Thickness(active ? 1 : 0),
-                BorderBrush = active ? GitXPalette.BorderBrush(dark) : null,
+                BorderBrush = active ? GitXPalette.CardBorderBrush(dark) : null,
                 Background = active ? GitXPalette.CardBrush(dark) : GitXPalette.TransparentBrush
             };
             ToolTipService.SetToolTip(button, p.Root);

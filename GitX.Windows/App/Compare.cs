@@ -262,7 +262,7 @@ public sealed partial class MainWindow
         var leftCard = new Border
         {
             Background = GitXPalette.CardBrush(dark),
-            BorderBrush = GitXPalette.BorderBrush(dark),
+            BorderBrush = GitXPalette.CardBorderBrush(dark),
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(12),
             Padding = new Thickness(10)
@@ -307,7 +307,7 @@ public sealed partial class MainWindow
         var rightCard = new Border
         {
             Background = GitXPalette.CardBrush(dark),
-            BorderBrush = GitXPalette.BorderBrush(dark),
+            BorderBrush = GitXPalette.CardBorderBrush(dark),
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(12),
             Padding = new Thickness(12, 10, 12, 10)

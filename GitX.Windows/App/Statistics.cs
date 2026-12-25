@@ -33,9 +33,10 @@ public sealed partial class MainWindow
         var hero = new Border
         {
             Background = GitXPalette.HeroGradient(true),
-            CornerRadius = new CornerRadius(16),
+            CornerRadius = new CornerRadius(18),
             Padding = new Thickness(22, 18, 22, 18)
         };
+        AttachCardShadow(hero, 18f);
         var heroStack = new StackPanel { Spacing = 14 };
         var head = new Grid();
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -97,9 +98,10 @@ public sealed partial class MainWindow
 
         var heatCard = new Border
         {
-            Background = GitXPalette.CardBrush(dark), BorderBrush = GitXPalette.BorderBrush(dark),
-            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14), Padding = new Thickness(18, 16, 18, 16)
+            Background = GitXPalette.CardBrush(dark), BorderBrush = GitXPalette.CardBorderBrush(dark),
+            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(16), Padding = new Thickness(18, 16, 18, 16)
         };
+        AttachCardShadow(heatCard, 14f);
         var heatStack = new StackPanel { Spacing = 12 };
         heatStack.Children.Add(new TextBlock
         {
@@ -134,9 +136,10 @@ public sealed partial class MainWindow
 
         var trendCard = new Border
         {
-            Background = GitXPalette.CardBrush(dark), BorderBrush = GitXPalette.BorderBrush(dark),
-            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14), Padding = new Thickness(18, 16, 18, 16)
+            Background = GitXPalette.CardBrush(dark), BorderBrush = GitXPalette.CardBorderBrush(dark),
+            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(16), Padding = new Thickness(18, 16, 18, 16)
         };
+        AttachCardShadow(trendCard, 14f);
         var trendStack = new StackPanel { Spacing = 12 };
         trendStack.Children.Add(new TextBlock
         {
@@ -163,9 +166,10 @@ public sealed partial class MainWindow
 
         var rankCard = new Border
         {
-            Background = GitXPalette.CardBrush(dark), BorderBrush = GitXPalette.BorderBrush(dark),
-            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14), Padding = new Thickness(18, 16, 18, 16)
+            Background = GitXPalette.CardBrush(dark), BorderBrush = GitXPalette.CardBorderBrush(dark),
+            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(16), Padding = new Thickness(18, 16, 18, 16)
         };
+        AttachCardShadow(rankCard, 14f);
         var rankStack = new StackPanel { Spacing = 10 };
         void AddRanking(string title, Dictionary<string, int> dict)
         {

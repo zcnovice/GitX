@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Numerics;
 using GitX.Client;
 using Microsoft.UI;
 using Microsoft.UI.Composition.SystemBackdrops;
@@ -34,6 +35,7 @@ public sealed partial class MainWindow : Window
     private string? selectedCommitHash;
     private int historyLimit = 200;
     private readonly DispatcherTimer memoryTrimTimer = new() { Interval = TimeSpan.FromMilliseconds(1500) };
+    private readonly ThemeShadow cardShadow = new();
     private long lastMemoryTrimTick;
     private bool showingHistory => topMode == "workspace" && workspaceTab == "history";
     private bool IsDark => Shell.RequestedTheme == ElementTheme.Dark
@@ -45,6 +47,7 @@ public sealed partial class MainWindow : Window
     public MainWindow(bool restoreSession = true)
     {
         InitializeComponent();
+        InitializeCardShadows();
         Title = "GitX";
         try
         {
@@ -84,6 +87,7 @@ public sealed partial class MainWindow : Window
         };
         AttachContextMenus();
         ApplyTitleBarColors();
+        UpdateAmbientCanvas();
         Localize();
         SetTopMode("dashboard");
         if (restoreSession && State.OpenTabs.Count > 0)
@@ -185,6 +189,41 @@ public sealed partial class MainWindow : Window
         double brandW = TitleBarBrand.ActualWidth > 0 ? TitleBarBrand.ActualWidth : 124;
         double available = totalW - brandW - 96 - 148;
         TabsScroll.MaxWidth = Math.Max(80, available);
+    }
+
+    private void AttachCardShadow(UIElement element, float elevation = 16f)
+    {
+        try
+        {
+            element.Shadow = cardShadow;
+            element.Translation = new Vector3(0, 0, elevation);
+        }
+        catch { }
+    }
+
+    private void InitializeCardShadows()
+    {
+        try { cardShadow.Receivers.Add(WorkspaceBackdrop); } catch { }
+        AttachCardShadow(RepoHeaderCard, 18f);
+        AttachCardShadow(BranchDrawer, 16f);
+        AttachCardShadow(ChangesFilesCard, 16f);
+        AttachCardShadow(ChangesDiffCard, 16f);
+        AttachCardShadow(HistoryGraphCard, 16f);
+        AttachCardShadow(CommitDetailCard, 16f);
+        AttachCardShadow(CommitDiffCard, 16f);
+    }
+
+    private void UpdateAmbientCanvas()
+    {
+        var dark = IsDark;
+        SidebarPanel.Background = GitXPalette.SidebarGradientBrush(dark);
+        Color tint = topMode == "workspace" && repo != null
+            ? GitXPalette.RepoBadgeColor(State.Remember(repo.Root).Name)
+            : topMode == "stats"
+                ? Color.FromArgb(255, 0x39, 0xB8, 0x7A)
+                : Color.FromArgb(255, 0x32, 0xB5, 0xAD);
+        AmbientGlowPrimary.Background = GitXPalette.AmbientPrimaryGlow(tint, dark);
+        AmbientGlowSecondary.Background = GitXPalette.AmbientSecondaryGlow(dark);
     }
 
     private void ApplyTitleBarColors()
@@ -295,6 +334,7 @@ public sealed partial class MainWindow : Window
         if (mode != "dashboard") DashboardHost.Children.Clear();
         if (mode != "stats") StatsHost.Children.Clear();
         if (mode != "workspace") ClearWorkspaceVisuals();
+        UpdateAmbientCanvas();
         UpdateNavButtonStyles();
         if (changed) ScheduleMemoryTrim();
         if (!refresh) return;
@@ -346,18 +386,18 @@ public sealed partial class MainWindow : Window
         }
 
         var overviewActive = topMode == "dashboard";
-        GlobalOverviewBtn.Background = overviewActive ? GitXPalette.AccentBrush(dark) : GitXPalette.PillBrush(dark);
+        GlobalOverviewBtn.Background = overviewActive ? GitXPalette.AccentBrush(dark) : GitXPalette.CardBrush(dark);
         GlobalOverviewBtn.Foreground = overviewActive ? GitXPalette.WhiteBrush : GitXPalette.TextPrimary(dark);
-        GlobalOverviewBtn.BorderBrush = overviewActive ? GitXPalette.AccentBrush(dark) : GitXPalette.BorderBrush(dark);
+        GlobalOverviewBtn.BorderBrush = overviewActive ? GitXPalette.AccentBrush(dark) : GitXPalette.CardBorderBrush(dark);
         OverviewCountPill.Background = overviewActive
             ? GitXPalette.GetBrush(Color.FromArgb(64, 255, 255, 255))
             : GitXPalette.GetBrush(dark ? Color.FromArgb(40, 255, 255, 255) : Color.FromArgb(20, 0, 0, 0));
         OverviewCountText.Foreground = overviewActive ? GitXPalette.WhiteBrush : GitXPalette.TextSecondary(dark);
 
         var statsActive = topMode == "stats";
-        GlobalStatsBtn.Background = statsActive ? GitXPalette.ChangeBrush('A', dark) : GitXPalette.PillBrush(dark);
+        GlobalStatsBtn.Background = statsActive ? GitXPalette.ChangeBrush('A', dark) : GitXPalette.CardBrush(dark);
         GlobalStatsBtn.Foreground = statsActive ? GitXPalette.WhiteBrush : GitXPalette.TextPrimary(dark);
-        GlobalStatsBtn.BorderBrush = statsActive ? GitXPalette.ChangeBrush('A', dark) : GitXPalette.BorderBrush(dark);
+        GlobalStatsBtn.BorderBrush = statsActive ? GitXPalette.ChangeBrush('A', dark) : GitXPalette.CardBorderBrush(dark);
 
         StyleSeg(TabChangesBtn, topMode == "workspace" && workspaceTab == "changes");
         StyleSeg(TabHistoryBtn, topMode == "workspace" && workspaceTab == "history");
@@ -436,6 +476,7 @@ public sealed partial class MainWindow : Window
         if (Enum.TryParse<ElementTheme>(theme, out var et)) Shell.RequestedTheme = et;
         Save();
         ApplyTitleBarColors();
+        UpdateAmbientCanvas();
         UpdateNavButtonStyles();
         RenderSidebar();
         if (topMode == "workspace" && repo != null)
@@ -658,6 +699,7 @@ public sealed partial class MainWindow : Window
         SetTopMode("workspace", refresh: false);
         SetWorkspaceTab(workspaceTab, refresh: false);
         ApplyHistoryLayout();
+        UpdateAmbientCanvas();
         if (switching)
         {
             ActivateTab(candidate.Root);
@@ -783,6 +825,7 @@ public sealed partial class MainWindow : Window
                 ? T("当前筛选无匹配提交", "No matching commits")
                 : T("选择一条提交查看详情", "Select a commit");
             CommitDetailMeta.Text = "";
+            CommitTabChangedBtn.Content = T("本次变更", "Changed");
             CommitDiffTitle.Text = T("差异预览", "Diff");
             CommitDiffHint.Text = filtered
                 ? T("当前筛选条件没有匹配的提交", "No commits match the active filter")
@@ -833,6 +876,7 @@ public sealed partial class MainWindow : Window
             {
                 var files = await repo.CommitFiles(commit.Hash, req.Token);
                 req.Token.ThrowIfCancellationRequested();
+                CommitTabChangedBtn.Content = T($"本次变更 ({files.Length})", $"Changed ({files.Length})");
                 var dark = IsDark;
                 foreach (var f in files)
                 {

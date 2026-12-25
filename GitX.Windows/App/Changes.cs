@@ -287,7 +287,7 @@ public sealed partial class MainWindow
         return new Border
         {
             Background = GitXPalette.PillBrush(dark),
-            BorderBrush = GitXPalette.BorderBrush(dark),
+            BorderBrush = GitXPalette.CardBorderBrush(dark),
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(10),
             Padding = new Thickness(8, 7, 8, 7),
