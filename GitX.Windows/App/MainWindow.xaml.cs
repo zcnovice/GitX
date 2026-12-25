@@ -176,6 +176,17 @@ public sealed partial class MainWindow : Window
         RepoStatsHost.Children.Clear();
     }
 
+    private void TitleBarLayoutChanged(object sender, SizeChangedEventArgs args) => UpdateTabsScrollMaxWidth();
+
+    private void UpdateTabsScrollMaxWidth()
+    {
+        double totalW = TitleBarGrid.ActualWidth;
+        if (totalW <= 0) return;
+        double brandW = TitleBarBrand.ActualWidth > 0 ? TitleBarBrand.ActualWidth : 124;
+        double available = totalW - brandW - 96 - 148;
+        TabsScroll.MaxWidth = Math.Max(80, available);
+    }
+
     private void ApplyTitleBarColors()
     {
         try
