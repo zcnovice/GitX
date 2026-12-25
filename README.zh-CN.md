@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/gitx-ui.jpg" alt="GitX 现代化毛玻璃 macOS 界面预览" width="100%">
+  <img src="docs/images/guide/workspace.jpg" alt="GitX 现代化毛玻璃 macOS 界面预览" width="100%">
 </p>
 
 ---
@@ -180,11 +180,23 @@ GitX 目前已完整覆盖 macOS 日常 Git 开发与协作的 **6 大核心模�
       <sub>52 周贡献热力图、连续天数、12 周趋势与热点文件排行</sub>
     </td>
   </tr>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/images/guide/branch-track.jpg" alt="跟踪远程分支" width="100%"><br/>
+      <strong>跟踪远程分支</strong><br/>
+      <sub>确认起点提交、本地分支名和跟踪选项</sub>
+    </td>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/images/guide/branch-push.jpg" alt="选择推送目标" width="100%"><br/>
+      <strong>选择推送目标</strong><br/>
+      <sub>本地与上游异名时，选择更新上游或新建同名分支</sub>
+    </td>
+  </tr>
 </table>
 
 <p align="center">
   <strong>想要手把手操作教程？</strong> 👉 打开 <a href="docs/USER_GUIDE.md"><strong>《GitX 使用字典》（完整图文操作手册）</strong></a><br/>
-  <sub>包含按场景速查目录、18 张高清中文界面配图、每个功能的开发版本与全部快捷键总表。</sub>
+  <sub>按场景查找操作步骤和快捷键，或直接查看 <a href="docs/USER_GUIDE.md#history-layout">提交历史三种布局对照图</a>。</sub>
 </p>
 
 ---
@@ -200,6 +212,8 @@ GitX 目前已完整覆盖 macOS 日常 Git 开发与协作的 **6 大核心模�
 | `⌘1` / `⌘2` | 全局总览 / 数据统计 |
 | `⌥1` / `⌥2` / `⌥3` / `⌥4` | 文件状态 / 提交历史 / 分支贮藏 / 仓库统计 |
 | `⌘Return` | 提交代码（或修补提交 / 提交并推送） |
+| 双击提交行 | 从仅显示提交图切回上下分栏 |
+| 双击历史分隔条 | 恢复该分隔条的默认位置 |
 | `⌘ + 点击提交` | 在提交历史中双选任意两条提交进行内联对比 |
 | `⌘C` | 在 Diff 视图中复制选中代码行 |
 | `Esc` | 关闭当前弹窗（快速切换、文件历史、Blame、版本对比等） |
@@ -305,6 +319,7 @@ GitX/
 
 | 版本 | 核心亮点 |
 | :--- | :--- |
+| **[主线开发中](CHANGELOG.md#unreleased)** | macOS [提交历史三种布局](docs/USER_GUIDE.md#history-layout)、分仓库记忆布局、保留筛选并定位提交、统一四个工作区页面的卡片样式。双端支持远程分支跟踪和异名推送确认。 |
 | **[v0.2.0](CHANGELOG.md#020---2026-12-24)** | 双端适配多套命名 AI 配置与动态模型拉取、错误脱敏、自动识别本机编辑器与终端、一键清空提交说明，以及 macOS 全局统一毛玻璃菜单 |
 | **[v0.1.6](CHANGELOG.md#016---2026-12-24)** | Windows 客户端（WinUI 3）视觉与交互全面对齐 macOS：贝塞尔提交图、双栏版本对比、可折叠变更列表与完整右键菜单、卡片式工作树/克隆弹窗、勾选式批量导入、双标签设置中心与自动更新修复 |
 | **[v0.1.5](CHANGELOG.md#015---2026-12-23)** | 新增统一分支/版本对比、`⌘` 双选内联对比、对比基准固定、文件历史（`--follow`）、虚拟化 Git Blame 与历史完整文件树 |

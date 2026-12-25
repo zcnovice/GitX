@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/gitx-ui.jpg" alt="GitX Modern Frosted-Glass macOS Interface" width="100%">
+  <img src="docs/images/guide/history-split-en.jpg" alt="GitX History with the branch list, commit graph and diff on macOS" width="100%">
 </p>
 
 ---
@@ -180,11 +180,23 @@ GitX covers everyday and advanced macOS Git workflows across **6 core pillars**:
       <sub>52-week heatmap, streaks, 12-week trends &amp; hot files</sub>
     </td>
   </tr>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/images/guide/branch-track-en.jpg" alt="Track a remote branch" width="100%"><br/>
+      <strong>Track a remote branch</strong><br/>
+      <sub>Check the starting commit, local name and tracking options.</sub>
+    </td>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/images/guide/branch-push-en.jpg" alt="Choose a push destination" width="100%"><br/>
+      <strong>Choose a push destination</strong><br/>
+      <sub>Update the upstream or create a remote branch matching the local name.</sub>
+    </td>
+  </tr>
 </table>
 
 <p align="center">
   <strong>Looking for a step-by-step handbook?</strong> 👉 Check the <a href="docs/USER_GUIDE.md"><strong>GitX User Guide (Chinese, <code>docs/USER_GUIDE.md</code>)</strong></a><br/>
-  <sub>Includes a scenario quick-lookup table, 18 screenshots, version introduced for every feature, and the complete shortcut reference.</sub>
+  <sub>Find shortcuts and step-by-step examples, including a <a href="docs/USER_GUIDE.md#history-layout">visual guide to the three History layouts</a>.</sub>
 </p>
 
 ---
@@ -200,6 +212,8 @@ GitX covers everyday and advanced macOS Git workflows across **6 core pillars**:
 | `⌘1` / `⌘2` | Global Overview / Statistics |
 | `⌥1` / `⌥2` / `⌥3` / `⌥4` | Changes / History / Branches & Stashes / Repository Stats |
 | `⌘Return` | Commit (or Amend / Commit & Push) |
+| Double-click a commit | Open both panes from graph-only mode |
+| Double-click a History divider | Restore the default position of that divider |
 | `⌘ + Click Commit` | Select two commits in History for inline comparison |
 | `⌘C` | Copy selected lines in Diff view |
 | `Esc` | Close active modal (Quick Switcher, File History, Blame, Compare) |
@@ -308,6 +322,7 @@ GitX/
 
 | Version | Highlights |
 | :--- | :--- |
+| **[Unreleased](CHANGELOG.md#unreleased)** | macOS adds [three History layouts](docs/USER_GUIDE.md#history-layout), per-repository layout preferences, commit navigation that preserves filters and consistent cards across workspace tabs. Both platforms support remote tracking and push destination confirmation. |
 | **[v0.2.0](CHANGELOG.md#020---2026-12-24)** | Named AI profiles, dynamic `/models` picker with error redaction, auto-detected editors/terminals, clear commit draft & unified glass menus (macOS & Windows) |
 | **[v0.1.6](CHANGELOG.md#016---2026-12-24)** | Windows WinUI 3 UI overhaul aligned with macOS: Bezier commit graph, dual-pane compare, collapsible changelists & context menus, card sheets, checkbox repo import, Settings center & updater fixes |
 | **[v0.1.5](CHANGELOG.md#015---2026-12-23)** | Unified branch/revision compare, `⌘`-click inline compare, pinned compare base, File History (`--follow`), virtualized Git Blame & historical file tree |

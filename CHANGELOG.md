@@ -16,12 +16,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Workspace cards (macOS, #16)** — Aligned spacing and corners in Changes, History, Branches and Stats. File filters and history search now sit inside their respective cards. History controls switch to a compact layout in narrow windows.
+- **History navigation (macOS, #16)** — Double-click a commit to open both panes or Command-click a second commit to compare. A jump to a commit outside the loaded results now shows a separate row without clearing filters. Empty details offer a way back to split view.
 - **Overview & Statistics Scroll Performance (macOS, #11)** — Unified repository filter rules with single-pass stats calculation, lighter shadows on overview/stats cards, lightweight scroll-time bottom toolbar transitioning to frosted glass on settle, and restored hover actions / heatmap pointer tracking after scrolling settles.
 - **Glass Card & Split-Pane Polish (macOS, #12)** — Fixed frosted-glass card corner overflow and introduced a floating capsule split-pane drag handle.
 - **Installation Docs (#13)** — Documented Apple Silicon / Intel DMG selection and `lipo -info` architecture verification.
 
 ### Fixed
 
+- Hid the gray corner where classic scrollbars meet in macOS code views and added space below the last commit in the graph (#15).
 - Fixed macOS merge commits failing to display changed files and losing status (#8).
 - Fixed macOS sidebar title narrow-width wrapping and bottom-left refresh button off-center rotation (#10).
 
