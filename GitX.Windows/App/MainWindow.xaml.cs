@@ -168,6 +168,8 @@ public sealed partial class MainWindow : Window
         ClearMessageBtn.Content = T("清空", "Clear");
         AiButton.Content = T("✨ AI 生成", "✨ AI");
         Message.PlaceholderText = T("摘要（如 feat(ui): 优化布局）", "Summary (e.g. feat(ui): refine layout)");
+        AmendCheck.Content = "Amend";
+        CommitPushCheck.Content = T("提交后推送", "Commit & Push");
         PreviewHistoryBtn.Content = T("历史", "History");
         PreviewBlameBtn.Content = "Blame";
 
@@ -517,6 +519,7 @@ public sealed partial class MainWindow : Window
             SaveDraft();
             pinnedCompareBase = null;
             selectedCommitHash = null;
+            AmendCheck.IsChecked = false;
             Message.Text = State.Remember(candidate.Root).Draft;
             Filter.Text = "";
             HistoryFilter.Text = "";
@@ -845,6 +848,21 @@ public sealed partial class MainWindow : Window
         UpdateActions();
     }
 
+    private async void AmendCheckChanged(object sender, RoutedEventArgs args)
+    {
+        if (AmendCheck.IsChecked == true && repo != null && string.IsNullOrWhiteSpace(Message.Text))
+        {
+            try
+            {
+                var lastMsg = await repo.LastCommitMessage(lifetime.Token);
+                if (AmendCheck.IsChecked == true && string.IsNullOrWhiteSpace(Message.Text) && lastMsg.Length > 0)
+                    Message.Text = lastMsg;
+            }
+            catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+        }
+        UpdateActions();
+    }
+
     private void UpdateActions()
     {
         if (snapshot == null) return;
@@ -852,12 +870,17 @@ public sealed partial class MainWindow : Window
         ClearMessageBtn.IsEnabled = !busy && !string.IsNullOrEmpty(Message.Text);
         StageButton.Content = change?.Staged == true ? T("取消暂存", "Unstage") : T("暂存", "Stage");
         StageButton.IsEnabled = !busy && change is { Conflict: false };
+        AmendCheck.IsEnabled = !busy && !snapshot.Unborn;
+        CommitPushCheck.IsEnabled = !busy;
+        bool amend = AmendCheck.IsChecked == true && !snapshot.Unborn;
         int count = snapshot.Changes.Count(c => c.Staged);
         bool blocked = snapshot.Changes.Any(c => c.Staged && ActiveProject.IsProtected(c));
         CommitButton.Content = blocked
             ? T("请取消暂存受保护文件", "Unstage protected")
-            : T($"提交 ({count})", $"Commit ({count})");
-        CommitButton.IsEnabled = !blocked && !busy && count > 0 && !string.IsNullOrWhiteSpace(Message.Text)
+            : amend
+                ? T($"修订提交 ({count})", $"Amend ({count})")
+                : T($"提交 ({count})", $"Commit ({count})");
+        CommitButton.IsEnabled = !blocked && !busy && (count > 0 || amend) && !string.IsNullOrWhiteSpace(Message.Text)
             && !snapshot.Changes.Any(c => c.Conflict);
     }
 
@@ -877,28 +900,59 @@ public sealed partial class MainWindow : Window
         if (repo == null || snapshot == null) return;
         await Execute(async () =>
         {
+            bool amend = AmendCheck.IsChecked == true && !snapshot.Unborn;
+            bool pushAfter = CommitPushCheck.IsChecked == true;
+            var stagedLabels = snapshot.Changes.Where(c => c.Staged).Select(c => c.Label).ToArray();
+            var notes = new List<string> { Message.Text };
+            if (amend && pushAfter)
+                notes.Add(T("ℹ 将修订最近一次提交，并使用 --force-with-lease 安全推送到远端。",
+                    "ℹ Will amend the latest commit and push with --force-with-lease."));
+            else if (amend)
+                notes.Add(T("ℹ 将修订当前分支最近一次提交（Amend）。", "ℹ Will amend the latest commit on the current branch."));
+            else if (pushAfter)
+                notes.Add(T("ℹ 提交成功后将自动推送到远端分支。", "ℹ Will automatically push to remote after committing."));
+            if (stagedLabels.Length > 0)
+                notes.Add(string.Join("\n", stagedLabels));
+
+            var title = amend
+                ? (pushAfter ? T("修订提交并推送？", "Amend & Push?") : T("修订最近一次提交？", "Amend last commit?"))
+                : (pushAfter ? T("提交并推送？", "Commit & Push?") : T("提交全部暂存文件？", "Commit all staged files?"));
             var dialog = new ContentDialog
             {
                 XamlRoot = Shell.XamlRoot,
                 RequestedTheme = Shell.RequestedTheme,
-                Title = T("提交全部暂存文件？", "Commit all staged files?"),
+                Title = title,
                 Content = new ScrollViewer
                 {
                     MaxHeight = 260,
                     Content = new TextBlock
                     {
                         TextWrapping = TextWrapping.Wrap,
-                        Text = Message.Text + "\n\n" + string.Join("\n", snapshot.Changes.Where(c => c.Staged).Select(c => c.Label))
+                        Text = string.Join("\n\n", notes)
                     }
                 },
-                PrimaryButtonText = T("提交", "Commit"),
+                PrimaryButtonText = amend ? T("修订提交", "Amend") : T("提交", "Commit"),
                 CloseButtonText = T("取消", "Cancel")
             };
             if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
             if (snapshot.Changes.Any(c => c.Staged && ActiveProject.IsProtected(c))) return;
-            await repo.CommitStaged(Message.Text, snapshot);
+            await repo.CommitStaged(Message.Text, snapshot, amend);
             Message.Text = "";
+            AmendCheck.IsChecked = false;
+            string? pushNotice = null;
+            if (pushAfter)
+            {
+                var remotes = await repo.Names("remote", lifetime.Token);
+                if (remotes.Length == 0)
+                    pushNotice = T("已提交，但当前仓库未配置远程仓库，已跳过推送。", "Committed, but no remote is configured.");
+                else
+                {
+                    var remote = remotes.Contains("origin") ? "origin" : remotes[0];
+                    await repo.Push(remote, snapshot.Branch, tags: false, lease: amend);
+                }
+            }
             await Load(repo);
+            if (pushNotice != null) Notice.Text = pushNotice;
         });
     }
 }

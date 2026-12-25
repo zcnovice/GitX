@@ -190,14 +190,22 @@ public sealed partial class Repository
         }
     }
 
-    public async Task CommitStaged(string message, Snapshot shown)
+    public async Task<string> LastCommitMessage(CancellationToken token = default)
+    {
+        try { return (await Git(["log", "-1", "--format=%B"], token).ConfigureAwait(false)).TrimEnd('\r', '\n'); }
+        catch (IOException) { return ""; }
+    }
+
+    public async Task CommitStaged(string message, Snapshot shown, bool amend = false)
     {
         if (string.IsNullOrWhiteSpace(message)) throw new ArgumentException(nameof(message));
         var current = await Status(CancellationToken.None);
-        if (!current.Changes.Any(c => c.Staged) || current.Changes.Any(c => c.Conflict) ||
+        bool hasStaged = current.Changes.Any(c => c.Staged);
+        if ((!amend && !hasStaged) || (amend && current.Unborn) || current.Changes.Any(c => c.Conflict) ||
             current.Branch != shown.Branch || current.Head != shown.Head ||
             !current.Changes.Where(c => c.Staged).SequenceEqual(shown.Changes.Where(c => c.Staged)))
             throw new InvalidOperationException("请刷新并检查暂存区。 / Refresh and review the index.");
-        await Git(["commit", "-F", "-"], CancellationToken.None, input: message);
+        string[] args = amend ? ["commit", "--amend", "-F", "-"] : ["commit", "-F", "-"];
+        await Git(args, CancellationToken.None, input: message);
     }
 }

@@ -256,6 +256,10 @@
                                                     <Button x:Name="AiButton" Grid.Column="2" Click="AiClicked" CornerRadius="7" Padding="8,3" FontSize="11" Background="{ThemeResource GitXAccentSoftBrush}" Foreground="{ThemeResource GitXAccentBrush}" BorderThickness="0"/>
                                                 </Grid>
                                                 <TextBox x:Name="Message" AcceptsReturn="True" MinHeight="64" MaxHeight="110" TextWrapping="Wrap" TextChanged="MessageChanged" CornerRadius="8" FontSize="12" BorderThickness="1"/>
+                                                <StackPanel Orientation="Horizontal" Spacing="14">
+                                                    <CheckBox x:Name="AmendCheck" Checked="AmendCheckChanged" Unchecked="AmendCheckChanged" MinWidth="0" Padding="4,0,0,0" FontSize="11.5"/>
+                                                    <CheckBox x:Name="CommitPushCheck" MinWidth="0" Padding="4,0,0,0" FontSize="11.5"/>
+                                                </StackPanel>
                                                 <Grid ColumnSpacing="6">
                                                     <Grid.ColumnDefinitions>
                                                         <ColumnDefinition Width="Auto"/>

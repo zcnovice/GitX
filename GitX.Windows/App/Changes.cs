@@ -301,10 +301,32 @@ public sealed partial class MainWindow
         bool active = selectedChange == c || (selectedChange != null && selectedChange.Path == c.Path && selectedChange.Staged == c.Staged);
         var (fileName, dir) = SplitFilePath(c.Path);
 
-        var row = new Grid { ColumnSpacing = 8 };
+        var row = new Grid { ColumnSpacing = 7 };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var stageCheck = new CheckBox
+        {
+            IsChecked = c.Staged,
+            IsEnabled = !c.Conflict && (!ActiveProject.IsProtected(c) || c.Staged),
+            MinWidth = 0, MinHeight = 0,
+            Padding = new Thickness(0),
+            Margin = new Thickness(0, 0, -2, 0),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        ToolTipService.SetToolTip(stageCheck, c.Staged ? T("取消暂存", "Unstage") : T("暂存", "Stage"));
+        stageCheck.Click += async (_, _) =>
+        {
+            if (repo == null) return;
+            await Execute(async () =>
+            {
+                await repo.ToggleStage(c);
+                await Load(repo);
+            });
+        };
+        row.Children.Add(stageCheck);
 
         var badge = new Border
         {
@@ -319,6 +341,7 @@ public sealed partial class MainWindow
                 HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
             }
         };
+        Grid.SetColumn(badge, 1);
         row.Children.Add(badge);
 
         var info = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 0 };
@@ -336,7 +359,7 @@ public sealed partial class MainWindow
                 TextTrimming = TextTrimming.CharacterEllipsis
             });
         }
-        Grid.SetColumn(info, 1);
+        Grid.SetColumn(info, 2);
         row.Children.Add(info);
 
         var (statusLabel, statusFg, statusBg) = c.Conflict
@@ -347,7 +370,7 @@ public sealed partial class MainWindow
                     ? (T("未跟踪", "New"), GitXPalette.TextSecondary(dark).Color, GitXPalette.CardBrush(dark).Color)
                     : (T("未暂存", "Unstaged"), GitXPalette.TextSecondary(dark).Color, GitXPalette.CardBrush(dark).Color);
         var pill = GitXPalette.CreatePillBadge(statusLabel, statusFg, statusBg, 9.5);
-        Grid.SetColumn(pill, 2);
+        Grid.SetColumn(pill, 3);
         row.Children.Add(pill);
 
         var btn = new Button

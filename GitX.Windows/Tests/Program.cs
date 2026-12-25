@@ -658,6 +658,16 @@ try
         && oneHist.Length == 1
         && fullHist.Any(c => c.Refs is { Length: > 0 } refs && refs.Any(r => r.Contains("main", StringComparison.Ordinal))),
         "history returns ref badges and respects pagination limit");
+    var amendFile = Path.Combine(root, "amend-test.txt");
+    await File.WriteAllTextAsync(amendFile, "amend");
+    var amendSnap = await repo.Status(token);
+    await repo.StageBatch(amendSnap.Changes.Where(c => c.Path == "amend-test.txt"), true, token);
+    await repo.CommitStaged("before amend", await repo.Status(token));
+    var beforeAmendMsg = await repo.LastCommitMessage(token);
+    await repo.CommitStaged("after amend", await repo.Status(token), amend: true);
+    var afterAmendMsg = await repo.LastCommitMessage(token);
+    Check(beforeAmendMsg == "before amend" && afterAmendMsg == "after amend",
+        "last commit message reads HEAD and amend updates message without staged files");
     using var cancelled = new CancellationTokenSource();
     cancelled.Cancel();
     try { await repo.History(cancelled.Token); throw new Exception("Expected cancellation"); }
