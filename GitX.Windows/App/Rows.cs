@@ -43,9 +43,9 @@ public sealed partial class MainWindow
 
     public sealed record LineItem(DiffLine Value)
     {
-        private static readonly Brush Added = new SolidColorBrush(Color.FromArgb(44, 16, 185, 129));
-        private static readonly Brush Removed = new SolidColorBrush(Color.FromArgb(44, 239, 68, 68));
-        private static readonly Brush Header = new SolidColorBrush(Color.FromArgb(30, 59, 130, 246));
+        private static readonly Brush Added = GitXPalette.GetBrush(Color.FromArgb(44, 16, 185, 129));
+        private static readonly Brush Removed = GitXPalette.GetBrush(Color.FromArgb(44, 239, 68, 68));
+        private static readonly Brush Header = GitXPalette.GetBrush(Color.FromArgb(30, 59, 130, 246));
         public Brush? Fill => Value.Kind switch
         {
             "addition" => Added, "deletion" => Removed, "hunk" or "file" => Header, _ => null
@@ -69,16 +69,16 @@ public sealed partial class MainWindow
         double midY = 18;
         double fullH = 36;
         canvas.Width = item.GraphWidth;
-        canvas.Clip = new RectangleGeometry { Rect = new Windows.Foundation.Rect(0, 0, item.GraphWidth, fullH) };
+        if (canvas.Clip is not RectangleGeometry rg || rg.Rect.Width != item.GraphWidth || rg.Rect.Height != fullH)
+            canvas.Clip = new RectangleGeometry { Rect = new Windows.Foundation.Rect(0, 0, item.GraphWidth, fullH) };
         double X(int lane) => 12 + lane * item.LaneSpacing;
-        SolidColorBrush Ink(int index) => new(GitXPalette.GraphColors[Math.Abs(index) % GitXPalette.GraphColors.Length]);
         var cardBg = GitXPalette.CardBrush(item.Dark);
 
         void Draw(Edge edge, double y1, double y2)
         {
             var x1 = X(edge.From);
             var x2 = X(edge.To);
-            var brush = Ink(edge.Color);
+            var brush = GitXPalette.GraphBrush(edge.Color);
             if (edge.From == edge.To)
             {
                 canvas.Children.Add(new Line
@@ -131,7 +131,7 @@ public sealed partial class MainWindow
             {
                 Width = 11, Height = 11,
                 Fill = cardBg,
-                Stroke = Ink(row.Color),
+                Stroke = GitXPalette.GraphBrush(row.Color),
                 StrokeThickness = 2.5
             };
             Canvas.SetLeft(ring, cx - 5.5);
@@ -143,13 +143,81 @@ public sealed partial class MainWindow
             var dot = new Ellipse
             {
                 Width = 10, Height = 10,
-                Fill = Ink(row.Color),
+                Fill = GitXPalette.GraphBrush(row.Color),
                 Stroke = cardBg,
                 StrokeThickness = 2
             };
             Canvas.SetLeft(dot, cx - 5);
             Canvas.SetTop(dot, midY - 5);
             canvas.Children.Add(dot);
+        }
+    }
+
+    private void RefsChanged(FrameworkElement sender, DataContextChangedEventArgs args)
+    {
+        var panel = (StackPanel)sender;
+        panel.Children.Clear();
+        if (args.NewValue is not LogItem item || item.Value.Refs is not { Length: > 0 } rawRefs) return;
+
+        var dark = item.Dark;
+        static int Priority(string r) =>
+            r.StartsWith("HEAD ->", StringComparison.Ordinal) || r == "HEAD" ? 0
+            : r.StartsWith("tag: ", StringComparison.Ordinal) ? 1
+            : !r.Contains('/') ? 2
+            : 3;
+
+        var ordered = rawRefs
+            .Select(r => r.Trim())
+            .Where(r => r.Length > 0 && !r.EndsWith("/HEAD", StringComparison.Ordinal))
+            .OrderBy(Priority)
+            .ThenBy(r => r, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        if (ordered.Length == 0) return;
+
+        const int maxBadges = 3;
+        foreach (var r in ordered.Take(maxBadges))
+        {
+            Color fg, bg;
+            string label = r;
+            if (r.StartsWith("HEAD -> ", StringComparison.Ordinal))
+            {
+                label = r["HEAD -> ".Length..];
+                fg = GitXPalette.ChangeColor('A', dark);
+                bg = GitXPalette.ChangeSoftBrush('A', dark).Color;
+            }
+            else if (r == "HEAD")
+            {
+                fg = GitXPalette.ChangeColor('A', dark);
+                bg = GitXPalette.ChangeSoftBrush('A', dark).Color;
+            }
+            else if (r.StartsWith("tag: ", StringComparison.Ordinal))
+            {
+                label = r["tag: ".Length..];
+                fg = dark ? Color.FromArgb(255, 0xFB, 0xBF, 0x24) : Color.FromArgb(255, 0xB4, 0x53, 0x09);
+                bg = Color.FromArgb(dark ? (byte)46 : (byte)28, 0xF5, 0x9E, 0x0B);
+            }
+            else if (!r.Contains('/'))
+            {
+                fg = GitXPalette.AccentBrush(dark).Color;
+                bg = GitXPalette.AccentSoftBrush(dark).Color;
+            }
+            else
+            {
+                fg = GitXPalette.TextSecondary(dark).Color;
+                bg = GitXPalette.PillBrush(dark).Color;
+            }
+            var badge = GitXPalette.CreatePillBadge(label, fg, bg, 10);
+            badge.Padding = new Thickness(6, 1, 6, 1);
+            badge.CornerRadius = new CornerRadius(6);
+            panel.Children.Add(badge);
+        }
+        if (ordered.Length > maxBadges)
+        {
+            var extra = GitXPalette.CreatePillBadge($"+{ordered.Length - maxBadges}",
+                GitXPalette.TextSecondary(dark).Color, GitXPalette.PillBrush(dark).Color, 9.5);
+            extra.Padding = new Thickness(5, 1, 5, 1);
+            extra.CornerRadius = new CornerRadius(6);
+            panel.Children.Add(extra);
         }
     }
 }

@@ -33,6 +33,32 @@ internal static class GitXPalette
         Color.FromArgb(255, 0x63, 0x66, 0xF1)
     ];
 
+    private static readonly Dictionary<uint, SolidColorBrush> BrushCache = [];
+    private static readonly LinearGradientBrush?[] RepoGradientCache = new LinearGradientBrush?[AccentPairs.Length];
+    private static readonly SolidColorBrush?[] GraphBrushCache = new SolidColorBrush?[GraphColors.Length];
+    private static LinearGradientBrush? heroOverviewGradient, heroStatsGradient;
+
+    public static readonly SolidColorBrush TransparentBrush = new(Colors.Transparent);
+    public static readonly SolidColorBrush WhiteBrush = new(Colors.White);
+    public static readonly FontFamily MonoFont = new("Consolas");
+
+    public static SolidColorBrush GetBrush(Color c)
+    {
+        uint key = ((uint)c.A << 24) | ((uint)c.R << 16) | ((uint)c.G << 8) | c.B;
+        if (!BrushCache.TryGetValue(key, out var brush))
+        {
+            brush = new SolidColorBrush(c);
+            BrushCache[key] = brush;
+        }
+        return brush;
+    }
+
+    public static SolidColorBrush GraphBrush(int index)
+    {
+        int idx = Math.Abs(index) % GraphColors.Length;
+        return GraphBrushCache[idx] ??= new SolidColorBrush(GraphColors[idx]);
+    }
+
     public static int StableHash(string name)
     {
         unchecked
@@ -50,13 +76,15 @@ internal static class GitXPalette
 
     public static LinearGradientBrush RepoGradientBrush(string name)
     {
-        var (s, e) = RepoGradientPair(name);
-        return MakeGradient(s, e);
+        int idx = StableHash(name) % AccentPairs.Length;
+        if (RepoGradientCache[idx] is { } cached) return cached;
+        var (s, e) = AccentPairs[idx];
+        return RepoGradientCache[idx] = MakeGradient(s, e);
     }
 
     public static LinearGradientBrush HeroGradient(bool isStats) => isStats
-        ? MakeGradient(Color.FromArgb(255, 0x28, 0xB8, 0x7E), Color.FromArgb(255, 0x15, 0x80, 0x58))
-        : MakeGradient(Color.FromArgb(255, 0xF2, 0x9F, 0x3D), Color.FromArgb(255, 0xD9, 0x6B, 0x27));
+        ? heroStatsGradient ??= MakeGradient(Color.FromArgb(255, 0x28, 0xB8, 0x7E), Color.FromArgb(255, 0x15, 0x80, 0x58))
+        : heroOverviewGradient ??= MakeGradient(Color.FromArgb(255, 0xF2, 0x9F, 0x3D), Color.FromArgb(255, 0xD9, 0x6B, 0x27));
 
     public static LinearGradientBrush MakeGradient(Color start, Color end) => new()
     {
@@ -88,7 +116,7 @@ internal static class GitXPalette
                 3 => Color.FromArgb(255, 0x2E, 0xB1, 0x7C),
                 _ => Color.FromArgb(255, 0x14, 0x7A, 0x53)
             };
-        return new SolidColorBrush(color);
+        return GetBrush(color);
     }
 
     public static Color ChangeColor(char code, bool dark) => code switch
@@ -101,34 +129,34 @@ internal static class GitXPalette
         _ => dark ? Color.FromArgb(255, 0x9C, 0xA3, 0xAF) : Color.FromArgb(255, 0x4B, 0x55, 0x63)
     };
 
-    public static SolidColorBrush ChangeBrush(char code, bool dark) => new(ChangeColor(code, dark));
+    public static SolidColorBrush ChangeBrush(char code, bool dark) => GetBrush(ChangeColor(code, dark));
 
     public static SolidColorBrush ChangeSoftBrush(char code, bool dark)
     {
         var c = ChangeColor(code, dark);
-        return new SolidColorBrush(Color.FromArgb(dark ? (byte)42 : (byte)28, c.R, c.G, c.B));
+        return GetBrush(Color.FromArgb(dark ? (byte)42 : (byte)28, c.R, c.G, c.B));
     }
 
     public static SolidColorBrush AccentBrush(bool dark) =>
-        new(dark ? Color.FromArgb(255, 0x4A, 0x8E, 0xF7) : Color.FromArgb(255, 0x3B, 0x82, 0xF6));
+        GetBrush(dark ? Color.FromArgb(255, 0x4A, 0x8E, 0xF7) : Color.FromArgb(255, 0x3B, 0x82, 0xF6));
 
     public static SolidColorBrush AccentSoftBrush(bool dark) =>
-        new(dark ? Color.FromArgb(46, 0x4A, 0x8E, 0xF7) : Color.FromArgb(28, 0x3B, 0x82, 0xF6));
+        GetBrush(dark ? Color.FromArgb(46, 0x4A, 0x8E, 0xF7) : Color.FromArgb(28, 0x3B, 0x82, 0xF6));
 
     public static SolidColorBrush CardBrush(bool dark) =>
-        new(dark ? Color.FromArgb(240, 0x16, 0x1A, 0x24) : Color.FromArgb(242, 0xFF, 0xFF, 0xFF));
+        GetBrush(dark ? Color.FromArgb(240, 0x16, 0x1A, 0x24) : Color.FromArgb(242, 0xFF, 0xFF, 0xFF));
 
     public static SolidColorBrush PillBrush(bool dark) =>
-        new(dark ? Color.FromArgb(255, 0x1D, 0x22, 0x30) : Color.FromArgb(255, 0xEF, 0xF2, 0xF8));
+        GetBrush(dark ? Color.FromArgb(255, 0x1D, 0x22, 0x30) : Color.FromArgb(255, 0xEF, 0xF2, 0xF8));
 
     public static SolidColorBrush BorderBrush(bool dark) =>
-        new(dark ? Color.FromArgb(30, 255, 255, 255) : Color.FromArgb(18, 0, 0, 0));
+        GetBrush(dark ? Color.FromArgb(30, 255, 255, 255) : Color.FromArgb(18, 0, 0, 0));
 
     public static SolidColorBrush TextPrimary(bool dark) =>
-        new(dark ? Color.FromArgb(255, 0xF3, 0xF4, 0xF6) : Color.FromArgb(255, 0x18, 0x1C, 0x26));
+        GetBrush(dark ? Color.FromArgb(255, 0xF3, 0xF4, 0xF6) : Color.FromArgb(255, 0x18, 0x1C, 0x26));
 
     public static SolidColorBrush TextSecondary(bool dark) =>
-        new(dark ? Color.FromArgb(255, 0x9C, 0xA3, 0xAF) : Color.FromArgb(255, 0x6B, 0x72, 0x80));
+        GetBrush(dark ? Color.FromArgb(255, 0x9C, 0xA3, 0xAF) : Color.FromArgb(255, 0x6B, 0x72, 0x80));
 
     public static Border CreateRepoAvatar(string name, double size = 28)
     {
@@ -142,7 +170,7 @@ internal static class GitXPalette
             Child = new TextBlock
             {
                 Text = initial,
-                Foreground = new SolidColorBrush(Colors.White),
+                Foreground = WhiteBrush,
                 FontWeight = Microsoft.UI.Text.FontWeights.Bold,
                 FontSize = Math.Max(11, size * 0.48),
                 HorizontalAlignment = HorizontalAlignment.Center,
@@ -153,14 +181,14 @@ internal static class GitXPalette
 
     public static Border CreatePillBadge(string text, Color fg, Color bg, double fontSize = 11) => new()
     {
-        Background = new SolidColorBrush(bg),
+        Background = GetBrush(bg),
         CornerRadius = new CornerRadius(10),
         Padding = new Thickness(7, 2, 7, 2),
         VerticalAlignment = VerticalAlignment.Center,
         Child = new TextBlock
         {
             Text = text,
-            Foreground = new SolidColorBrush(fg),
+            Foreground = GetBrush(fg),
             FontSize = fontSize,
             FontWeight = Microsoft.UI.Text.FontWeights.SemiBold
         }

@@ -14,7 +14,7 @@ public sealed partial class MainWindow
     private async Task Dashboard(bool all)
     {
         if (all) SetTopMode("stats");
-        else if (repo != null) { SetTopMode("workspace"); SetWorkspaceTab("stats"); }
+        else if (repo != null) { SetTopMode("workspace", refresh: false); SetWorkspaceTab("stats"); }
         await Task.CompletedTask;
     }
 
@@ -44,21 +44,21 @@ public sealed partial class MainWindow
         titleSt.Children.Add(new TextBlock
         {
             Text = all ? T("全局提交统计", "Global Activity") : T($"{ActiveProject.Name} · 仓库统计", $"{ActiveProject.Name} · Activity"),
-            FontSize = 22, FontWeight = Microsoft.UI.Text.FontWeights.Bold, Foreground = new SolidColorBrush(Colors.White)
+            FontSize = 22, FontWeight = Microsoft.UI.Text.FontWeights.Bold, Foreground = GitXPalette.WhiteBrush
         });
         titleSt.Children.Add(new TextBlock
         {
             Text = T($"汇总近 53 周 · {stats.Projects} 个仓库的提交活动与贡献分布", $"53-week commit activity across {stats.Projects} repositories"),
-            FontSize = 12.5, Foreground = new SolidColorBrush(Color.FromArgb(220, 255, 255, 255))
+            FontSize = 12.5, Foreground = GitXPalette.GetBrush(Color.FromArgb(220, 255, 255, 255))
         });
         head.Children.Add(titleSt);
         var refreshBtn = new Button
         {
             Content = T("↻ 刷新数据", "↻ Refresh"), CornerRadius = new CornerRadius(9),
             Padding = new Thickness(12, 6, 12, 6), FontSize = 12,
-            Foreground = new SolidColorBrush(Colors.White),
-            Background = new SolidColorBrush(Color.FromArgb(48, 255, 255, 255)),
-            BorderBrush = new SolidColorBrush(Color.FromArgb(80, 255, 255, 255)),
+            Foreground = GitXPalette.WhiteBrush,
+            Background = GitXPalette.GetBrush(Color.FromArgb(48, 255, 255, 255)),
+            BorderBrush = GitXPalette.GetBrush(Color.FromArgb(80, 255, 255, 255)),
             BorderThickness = new Thickness(1), VerticalAlignment = VerticalAlignment.Center
         };
         refreshBtn.Click += async (_, _) => await Execute(() => LoadStatsInto(host, all));
@@ -72,16 +72,16 @@ public sealed partial class MainWindow
         {
             var box = new Border
             {
-                Background = new SolidColorBrush(Color.FromArgb(42, 255, 255, 255)),
-                BorderBrush = new SolidColorBrush(Color.FromArgb(55, 255, 255, 255)),
+                Background = GitXPalette.GetBrush(Color.FromArgb(42, 255, 255, 255)),
+                BorderBrush = GitXPalette.GetBrush(Color.FromArgb(55, 255, 255, 255)),
                 BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12),
                 Padding = new Thickness(14, 10, 14, 10)
             };
             var st = new StackPanel { Spacing = 2 };
-            st.Children.Add(new TextBlock { Text = label, FontSize = 11.5, Foreground = new SolidColorBrush(Color.FromArgb(225, 255, 255, 255)) });
+            st.Children.Add(new TextBlock { Text = label, FontSize = 11.5, Foreground = GitXPalette.GetBrush(Color.FromArgb(225, 255, 255, 255)) });
             var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-            row.Children.Add(new TextBlock { Text = value, FontSize = 24, FontWeight = Microsoft.UI.Text.FontWeights.Bold, Foreground = new SolidColorBrush(Colors.White) });
-            row.Children.Add(new TextBlock { Text = hint, FontSize = 11, Foreground = new SolidColorBrush(Color.FromArgb(215, 255, 255, 255)), VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 4) });
+            row.Children.Add(new TextBlock { Text = value, FontSize = 24, FontWeight = Microsoft.UI.Text.FontWeights.Bold, Foreground = GitXPalette.WhiteBrush });
+            row.Children.Add(new TextBlock { Text = hint, FontSize = 11, Foreground = GitXPalette.GetBrush(Color.FromArgb(215, 255, 255, 255)), VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 4) });
             st.Children.Add(row);
             box.Child = st;
             Grid.SetColumn(box, col);

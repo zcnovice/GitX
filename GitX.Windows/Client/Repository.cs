@@ -4,7 +4,7 @@ namespace GitX.Client;
 
 public record Edge(int From, int To, int Color);
 public record Commit(string Hash, string ShortHash, string Subject, string Author, long Timestamp,
-    int Lane, int Color, Edge[] Incoming, Edge[] Outgoing, Edge[] Through);
+    int Lane, int Color, Edge[] Incoming, Edge[] Outgoing, Edge[] Through, string[]? Refs = null);
 public record DiffLine(string Kind, string Text, int? Old, int? New);
 public record Change(string Path, string? Original, char Code, bool Staged, string? IndexEntry = null)
 {
@@ -92,10 +92,11 @@ public sealed partial class Repository
     public async Task<Snapshot> Status(CancellationToken token) =>
         Snapshot.Parse(await Git(["--no-optional-locks", "status", "--porcelain=v2", "--branch", "-z", "-uall"], token).ConfigureAwait(false));
 
-    public async Task<Commit[]> History(CancellationToken token)
+    public async Task<Commit[]> History(CancellationToken token, int limit = 200)
     {
-        var log = await Git(["log", "--all", "--topo-order", "-n", "200", "-z",
-            "--format=%H%x00%h%x00%P%x00%an%x00%at%x00%s"], token);
+        var count = Math.Clamp(limit, 1, 5000).ToString();
+        var log = await Git(["log", "--all", "--topo-order", "-n", count, "-z",
+            "--format=%H%x00%h%x00%P%x00%an%x00%at%x00%s%x00%D"], token);
         return await Parse<Commit>("history", log, token);
     }
 
@@ -159,14 +160,52 @@ public sealed partial class Repository
         await Git(args.ToArray(), CancellationToken.None);
     }
 
-    public async Task CommitStaged(string message, Snapshot shown)
+    public async Task StageBatch(IEnumerable<Change> changes, bool targetStaged, CancellationToken token = default)
+    {
+        var requested = changes.Where(c => !c.Conflict && c.Staged != targetStaged).ToArray();
+        if (requested.Length == 0) return;
+        var current = await Status(token).ConfigureAwait(false);
+        var currentSet = current.Changes.ToHashSet();
+        var paths = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var change in requested)
+        {
+            if (!currentSet.Contains(change)) continue;
+            if (seen.Add(change.Path)) paths.Add(change.Path);
+            if (change.Code == 'R' && change.Original != null && seen.Add(change.Original))
+                paths.Add(change.Original);
+        }
+        if (paths.Count == 0) return;
+
+        string[] command = targetStaged
+            ? ["add", "--"]
+            : current.Unborn
+                ? ["rm", "--cached", "--"]
+                : ["restore", "--staged", "--"];
+        const int batchSize = 100;
+        for (int i = 0; i < paths.Count; i += batchSize)
+        {
+            var chunk = paths.Skip(i).Take(batchSize);
+            await Git([.. command, .. chunk], token).ConfigureAwait(false);
+        }
+    }
+
+    public async Task<string> LastCommitMessage(CancellationToken token = default)
+    {
+        try { return (await Git(["log", "-1", "--format=%B"], token).ConfigureAwait(false)).TrimEnd('\r', '\n'); }
+        catch (IOException) { return ""; }
+    }
+
+    public async Task CommitStaged(string message, Snapshot shown, bool amend = false)
     {
         if (string.IsNullOrWhiteSpace(message)) throw new ArgumentException(nameof(message));
         var current = await Status(CancellationToken.None);
-        if (!current.Changes.Any(c => c.Staged) || current.Changes.Any(c => c.Conflict) ||
+        bool hasStaged = current.Changes.Any(c => c.Staged);
+        if ((!amend && !hasStaged) || (amend && current.Unborn) || current.Changes.Any(c => c.Conflict) ||
             current.Branch != shown.Branch || current.Head != shown.Head ||
             !current.Changes.Where(c => c.Staged).SequenceEqual(shown.Changes.Where(c => c.Staged)))
             throw new InvalidOperationException("请刷新并检查暂存区。 / Refresh and review the index.");
-        await Git(["commit", "-F", "-"], CancellationToken.None, input: message);
+        string[] args = amend ? ["commit", "--amend", "-F", "-"] : ["commit", "-F", "-"];
+        await Git(args, CancellationToken.None, input: message);
     }
 }

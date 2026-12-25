@@ -26,15 +26,26 @@ SetupIconFile=App\Assets\GitX.ico
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
+ShowLanguageDialog=auto
+LanguageDetectionMethod=uilanguage
 CloseApplications=yes
 RestartApplications=no
 UninstallDisplayIcon={app}\GitX.exe
 
 [Languages]
+Name: "chinesesimplified"; MessagesFile: "compiler:Default.isl,Languages\ChineseSimplified.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
+[CustomMessages]
+chinesesimplified.CreateDesktopShortcut=创建桌面快捷方式(&D)
+chinesesimplified.AdditionalIcons=附加图标：
+chinesesimplified.LaunchGitX=启动 GitX
+english.CreateDesktopShortcut=Create a &desktop shortcut
+english.AdditionalIcons=Additional icons:
+english.LaunchGitX=Launch GitX
+
 [Tasks]
-Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
+Name: "desktopicon"; Description: "{cm:CreateDesktopShortcut}"; GroupDescription: "{cm:AdditionalIcons}"
 
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -44,4 +55,4 @@ Name: "{autoprograms}\GitX"; Filename: "{app}\GitX.exe"; IconFilename: "{app}\Gi
 Name: "{autodesktop}\GitX"; Filename: "{app}\GitX.exe"; IconFilename: "{app}\GitX.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\GitX.exe"; Description: "{cm:LaunchProgram,GitX}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\GitX.exe"; Description: "{cm:LaunchGitX}"; Flags: nowait postinstall skipifsilent

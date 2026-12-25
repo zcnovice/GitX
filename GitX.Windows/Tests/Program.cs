@@ -167,6 +167,9 @@ try
     var stats = await Repository.Statistics([root, treesRoot], token);
     Check(stats.Projects == 1 && stats.Weeks.Length == 53 && stats.Weeks.Sum() == stats.Authors.Values.Sum()
         && stats.Files.Keys.Any(k => k.EndsWith("lines.txt")), "deduplicate worktrees in statistics");
+    var statsNoFiles = await Repository.Statistics([root, treesRoot], token, includeFiles: false);
+    Check(statsNoFiles.Projects == 1 && statsNoFiles.Weeks.Sum() > 0 && statsNoFiles.Files.Count == 0,
+        "statistics without file scan skips hot files while keeping commit counts");
     await repo.ManageTree(tree, "lock");
     var locked = (await repo.Worktrees(token)).Single(t => !t.Main);
     Check(locked.Locked, "lock worktree");
@@ -414,6 +417,19 @@ try
         }
         catch (InvalidDataException) { Check(true, "reject tampered installer payload"); }
     }
+    using (var shortHttp = new HttpClient(new FakeDownload(payload[..^1])))
+    {
+        try
+        {
+            await parsedRelease.DownloadVerified(shortHttp, null, token);
+            throw new Exception("Expected incomplete download rejection");
+        }
+        catch (InvalidDataException ex)
+        {
+            Check(ex.Message.Contains("Incomplete installer download", StringComparison.Ordinal),
+                "distinguish incomplete installer download from sha256 mismatch");
+        }
+    }
     var inspectRoot = Path.Combine(root, ".git", "inspect-repo");
     Directory.CreateDirectory(inspectRoot);
     async Task InspectGit(params string[] arguments)
@@ -636,6 +652,29 @@ try
     Check((await File.ReadAllTextAsync(Path.Combine(root, "feature.txt"))).EndsWith("stash-opt"),
         "stash without message and without untracked flag");
     await Git("checkout", "--", "feature.txt");
+    var batchA = Path.Combine(root, "batch-one.txt");
+    var batchB = Path.Combine(root, "batch two.txt");
+    await File.WriteAllTextAsync(batchA, "a");
+    await File.WriteAllTextAsync(batchB, "b");
+    try
+    {
+        var preBatch = (await repo.Status(token)).Changes
+            .Where(c => c.Path is "batch-one.txt" or "batch two.txt").ToArray();
+        await repo.StageBatch(preBatch, true, token);
+        var stagedBatch = (await repo.Status(token)).Changes
+            .Where(c => c.Path is "batch-one.txt" or "batch two.txt").ToArray();
+        bool allStaged = stagedBatch.Length == 2 && stagedBatch.All(c => c.Staged);
+        await repo.StageBatch(stagedBatch, false, token);
+        var unstagedBatch = (await repo.Status(token)).Changes
+            .Where(c => c.Path is "batch-one.txt" or "batch two.txt").ToArray();
+        Check(allStaged && unstagedBatch.Length == 2 && unstagedBatch.All(c => !c.Staged),
+            "stage batch stages and unstages multiple files including spaces");
+    }
+    finally
+    {
+        if (File.Exists(batchA)) File.Delete(batchA);
+        if (File.Exists(batchB)) File.Delete(batchB);
+    }
     var editorSpec = ExternalApps.BuildLaunchSpec(new ExternalApp("vscode", "VS Code", false, "C:\\Apps\\Code.exe"), root);
     var wtSpec = ExternalApps.BuildLaunchSpec(new ExternalApp("wt", "Windows Terminal", true, "wt.exe"), root);
     var bashSpec = ExternalApps.BuildLaunchSpec(new ExternalApp("git-bash", "Git Bash", true, "git-bash.exe"), root);
@@ -647,6 +686,107 @@ try
         && pwshSpec.Arguments.SequenceEqual(["-NoExit", "-WorkingDirectory", cleanRoot]),
         "external app launch specs build safe arguments for editors and terminals");
     await BranchChecks.Run(root, Git, Check);
+    var sampleMd = """
+        ## GitX v0.2.0
+
+        本版本包含 **macOS** 与 `Windows` 升级，详见 [Release](https://github.com/zcnovice/GitX/releases)。
+
+        > **提示**：早期版本请随时反馈。
+
+        ### 更新列表
+
+        - **AI 配置**：支持 `/models` 拉取
+          - 二级缩进项
+        1. 第一步
+
+        ```bash
+        git push origin main
+        ```
+
+        ---
+        """;
+    var mdBlocks = ReleaseNotes.Parse(sampleMd, "0.2.0");
+    Check(mdBlocks.Length == 8
+        && mdBlocks[0].Kind == ReleaseNoteBlockKind.Paragraph
+        && mdBlocks[0].Spans.Any(s => s.Bold && s.Text == "macOS")
+        && mdBlocks[0].Spans.Any(s => s.Code && s.Text == "Windows")
+        && mdBlocks[0].Spans.Any(s => s.LinkUrl == "https://github.com/zcnovice/GitX/releases")
+        && mdBlocks[1].Kind == ReleaseNoteBlockKind.Quote
+        && mdBlocks[2].Kind == ReleaseNoteBlockKind.Heading && mdBlocks[2].Level == 3
+        && mdBlocks[3].Kind == ReleaseNoteBlockKind.ListItem && mdBlocks[3].Level == 0
+        && mdBlocks[4].Kind == ReleaseNoteBlockKind.ListItem && mdBlocks[4].Level == 1
+        && mdBlocks[5].Kind == ReleaseNoteBlockKind.ListItem && mdBlocks[5].Marker == "1."
+        && mdBlocks[6].Kind == ReleaseNoteBlockKind.CodeBlock && mdBlocks[6].RawText == "git push origin main"
+        && mdBlocks[7].Kind == ReleaseNoteBlockKind.Divider,
+        "release notes parser strips duplicate title and parses headings, quotes, lists, code and links");
+    var unsafeSpans = ReleaseNotes.ParseInline("[bad](javascript:alert(1)) **unclosed `code");
+    Check(unsafeSpans.All(s => s.LinkUrl == null) && unsafeSpans.Any(s => s.Text.Contains("**unclosed")),
+        "release notes parser blocks unsafe link schemes and preserves unclosed markers");
+    var dpapiRoundTripOk = OperatingSystem.IsWindows()
+        ? SecretStore.Protect("sk-test-secret-123") is var enc
+            && enc.StartsWith(SecretStore.Prefix, StringComparison.Ordinal)
+            && !enc.Contains("sk-test-secret-123", StringComparison.Ordinal)
+            && SecretStore.Unprotect(enc) == "sk-test-secret-123"
+        : SecretStore.Protect("sk-test-secret-123") == "sk-test-secret-123";
+    Check(SecretStore.Protect("") == ""
+        && SecretStore.Unprotect("") == ""
+        && SecretStore.Unprotect("legacy-plain-key") == "legacy-plain-key"
+        && SecretStore.Unprotect("dpapi:!!!") == ""
+        && dpapiRoundTripOk,
+        "secret store handles legacy plaintext, corrupt payloads, and DPAPI protection on Windows");
+    var secretFile = Path.Combine(root, ".git", "secret-workspace.json");
+    var legacyJson = """
+        {
+          "Assistant": { "Endpoint": "https://api.example.com/v1", "Model": "gpt-4o", "ApiKey": "sk-legacy-123", "Prompt": "custom" },
+          "AIProfiles": [{ "Name": "api.example.com", "Endpoint": "https://api.example.com/v1", "Model": "gpt-4o", "ApiKey": "sk-profile-456" }]
+        }
+        """;
+    await File.WriteAllTextAsync(secretFile, legacyJson);
+    var loadedSecretState = WorkspaceState.Load(secretFile);
+    bool legacyLoaded = loadedSecretState.Assistant.ApiKey == "sk-legacy-123"
+        && loadedSecretState.AIProfiles.Count == 1
+        && loadedSecretState.AIProfiles[0].ApiKey == "sk-profile-456";
+    loadedSecretState.WindowWidth = 1480;
+    loadedSecretState.WindowHeight = 920;
+    loadedSecretState.WindowMaximized = true;
+    loadedSecretState.OpenTabs.Add(root);
+    loadedSecretState.ActiveTab = root;
+    loadedSecretState.Save(secretFile);
+    var rawSavedJson = await File.ReadAllTextAsync(secretFile);
+    var reloadedSecretState = WorkspaceState.Load(secretFile);
+    bool persistedEncryptedOk = !OperatingSystem.IsWindows()
+        || (!rawSavedJson.Contains("sk-legacy-123", StringComparison.Ordinal)
+            && !rawSavedJson.Contains("sk-profile-456", StringComparison.Ordinal)
+            && rawSavedJson.Contains("dpapi:", StringComparison.Ordinal));
+    Check(legacyLoaded
+        && loadedSecretState.Assistant.ApiKey == "sk-legacy-123"
+        && loadedSecretState.AIProfiles[0].ApiKey == "sk-profile-456"
+        && reloadedSecretState.Assistant.ApiKey == "sk-legacy-123"
+        && reloadedSecretState.AIProfiles[0].ApiKey == "sk-profile-456"
+        && reloadedSecretState.Assistant.Prompt == "custom"
+        && reloadedSecretState.WindowWidth == 1480
+        && reloadedSecretState.WindowHeight == 920
+        && reloadedSecretState.WindowMaximized
+        && reloadedSecretState.OpenTabs.SequenceEqual([root])
+        && reloadedSecretState.ActiveTab == root
+        && persistedEncryptedOk,
+        "workspace state migrates legacy plaintext keys and preserves profiles and session across save/load");
+    var fullHist = await repo.History(token);
+    var oneHist = await repo.History(token, limit: 1);
+    Check(fullHist.Length > 1
+        && oneHist.Length == 1
+        && fullHist.Any(c => c.Refs is { Length: > 0 } refs && refs.Any(r => r.Contains("main", StringComparison.Ordinal))),
+        "history returns ref badges and respects pagination limit");
+    var amendFile = Path.Combine(root, "amend-test.txt");
+    await File.WriteAllTextAsync(amendFile, "amend");
+    var amendSnap = await repo.Status(token);
+    await repo.StageBatch(amendSnap.Changes.Where(c => c.Path == "amend-test.txt"), true, token);
+    await repo.CommitStaged("before amend", await repo.Status(token));
+    var beforeAmendMsg = await repo.LastCommitMessage(token);
+    await repo.CommitStaged("after amend", await repo.Status(token), amend: true);
+    var afterAmendMsg = await repo.LastCommitMessage(token);
+    Check(beforeAmendMsg == "before amend" && afterAmendMsg == "after amend",
+        "last commit message reads HEAD and amend updates message without staged files");
     using var cancelled = new CancellationTokenSource();
     cancelled.Cancel();
     try { await repo.History(cancelled.Token); throw new Exception("Expected cancellation"); }

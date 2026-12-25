@@ -1,0 +1,54 @@
+﻿; *** GitX Simplified Chinese language file (overlaid on compiler:Default.isl) ***
+[LangOptions]
+LanguageName=简体中文
+LanguageID=$0804
+LanguageCodePage=936
+
+[Messages]
+SetupAppTitle=安装 %1
+SetupWindowTitle=安装 - %1
+UninstallAppTitle=卸载 %1
+UninstallAppFullTitle=卸载 %1
+ButtonBack=< 上一步(&B)
+ButtonNext=下一步(&N) >
+ButtonInstall=安装(&I)
+ButtonOK=确定
+ButtonCancel=取消
+ButtonYes=是(&Y)
+ButtonYesToAll=全部是(&A)
+ButtonNo=否(&N)
+ButtonNoToAll=全部否(&L)
+ButtonFinish=完成(&F)
+ButtonBrowse=浏览(&B)...
+ButtonWizardBrowse=浏览(&R)...
+ButtonNewFolder=新建文件夹(&M)
+ClickNext=点击“下一步”继续，或点击“取消”退出安装向导。
+ClickFinish=点击“完成”退出安装向导。
+ExitSetupTitle=退出安装程序
+ExitSetupMessage=安装尚未完成。如果现在退出，程序将不会被安装。%n%n您确定要退出安装程序吗？
+SelectDirLabel3=安装程序将把 [name] 安装到下列文件夹中。
+SelectDirBrowseLabel=如要继续，请点击“下一步”。如果您想选择其他文件夹，请点击“浏览”。
+SelectTasksLabel2=选择您在安装 [name] 时希望执行的附加任务，然后点击“下一步”。
+ReadyLabel1=安装程序现在已准备好在您的计算机上安装 [name]。
+ReadyLabel2a=点击“安装”继续安装，或如果您想查看或更改任何设置，请点击“上一步”。
+ReadyMemoDir=目标位置：
+ReadyMemoTasks=附加任务：
+WizardInstalling=正在安装
+InstallingLabel=请稍候，安装程序正在将 [name] 安装到您的计算机上。
+StatusExtractFiles=正在解压文件...
+StatusCreateIcons=正在创建快捷方式...
+StatusSaveInfo=正在保存安装信息...
+StatusRunProgram=正在完成安装...
+FinishedHeadingLabel=[name] 安装向导完成
+FinishedLabelNoIcons=安装程序已在您的计算机上完成了 [name] 的安装。
+FinishedLabel=安装程序已在您的计算机上完成了 [name] 的安装。您可以通过选择已安装的快捷方式启动该应用程序。
+FinishedRestartLabel=要完成 [name] 的安装，安装程序必须重新启动您的计算机。您想现在重新启动吗？
+FinishedRestartMessage=[name] 安装向导已完成。%n%n要完成安装，必须重新启动您的计算机。您想现在重新启动吗？
+YesRadio=是，现在重启计算机(&Y)
+NoRadio=否，我稍后自行重启计算机(&N)
+RunEntryExec=运行 %1
+WelcomeLabel1=欢迎使用 [name] 安装向导
+WelcomeLabel2=这将在您的计算机上安装 [name/ver]。%n%n建议您在继续之前关闭所有其他应用程序。
+UninstallStatusLabel=请稍候，正在从您的计算机中卸载 %1。
+UninstalledAll=已成功从您的计算机中卸载 %1。
+ConfirmUninstall=您确定要完全卸载 %1 及其所有组件吗？

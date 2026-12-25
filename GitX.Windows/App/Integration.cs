@@ -52,32 +52,265 @@ public sealed partial class MainWindow
     private async Task ResolveBlocks()
     {
         var c = SelectedFile;
-        var doc = await repo!.ReadConflict(c);
+        var currentRepo = repo!;
+        var doc = await currentRepo.ReadConflict(c);
         if (doc == null || doc.Blocks.Count == 0)
         {
             Notice.Text = T("请使用整文件选项或在外部解决。", "Choose a whole-file version or resolve externally.");
             return;
         }
-        var results = new List<string>();
+
+        var dark = IsDark;
+        string newline = doc.Source.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+        var modes = new string[doc.Blocks.Count];
+        var results = new string[doc.Blocks.Count];
         for (int i = 0; i < doc.Blocks.Count; i++)
         {
-            var block = doc.Blocks[i];
-            var options = Choices(ConflictHint, [T("当前", "Ours"), T("传入", "Theirs"),
-                T("当前 + 传入", "Ours + theirs"), T("传入 + 当前", "Theirs + ours"), T("手动编辑", "Edit")]);
-            var edit = new TextBox { Header = T("结果", "Result"), Text = block.Ours, AcceptsReturn = true, MinHeight = 70, MaxHeight = 220 };
-            string[] values = [block.Ours, block.Theirs, block.Ours + block.Theirs, block.Theirs + block.Ours];
-            options.SelectionChanged += (_, _) => { if (options.SelectedIndex is >= 0 and < 4) edit.Text = values[options.SelectedIndex]; };
-            var panel = Form(Note(T("当前", "Ours") + "\n" + block.Ours), Note(T("传入", "Theirs") + "\n" + block.Theirs));
-            if (block.Base != null) panel.Children.Add(Note(T("共同祖先", "Base") + "\n" + block.Base));
-            panel.Children.Add(options);
-            panel.Children.Add(edit);
-            if (!await Ask($"{c.Path}   {i + 1}/{doc.Blocks.Count}", panel, T("下一步", "Next"))) return;
-            string newline = doc.Source.Contains("\r\n") ? "\r\n" : "\n";
-            results.Add(edit.Text.ReplaceLineEndings(newline));
+            modes[i] = "ours";
+            results[i] = doc.Blocks[i].Ours;
         }
-        var text = doc.Resolve(results);
-        if (await Ask(T("保存并标记已解决？", "Save and stage resolution?"), Note(text)))
-            await RunGit(() => repo.Resolve(c, "edit", doc, text));
+        int selectedIdx = 0;
+        bool suppressingEdit = false;
+
+        var dialog = CreateWideDialog(out double sheetW, out double sheetH);
+        dialog.PrimaryButtonText = T("保存并标记已解决", "Save & Mark Resolved");
+        dialog.CloseButtonText = T("取消", "Cancel");
+        dialog.DefaultButton = ContentDialogButton.Primary;
+
+        var root = new Grid { Width = sheetW, Height = sheetH, RowSpacing = 10 };
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+
+        var headerGrid = new Grid { ColumnSpacing = 8 };
+        headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        headerGrid.Children.Add(SheetHeader(
+            T("冲突解决器", "Conflict Resolver"),
+            c.Path + "\n" + ConflictHint,
+            "\uE7BA", Windows.UI.Color.FromArgb(255, 0xEF, 0x44, 0x44),
+            GitXPalette.CreatePillBadge(T($"{doc.Blocks.Count} 处冲突", $"{doc.Blocks.Count} conflicts"),
+                Windows.UI.Color.FromArgb(255, 0xDC, 0x26, 0x26),
+                Windows.UI.Color.FromArgb(28, 0xEF, 0x44, 0x44), 10.5)));
+
+        var allOursBtn = new Button { Content = T("全部采用当前", "All Ours"), CornerRadius = new CornerRadius(8), Padding = new Thickness(10, 5, 10, 5), FontSize = 11.5, Background = GitXPalette.PillBrush(dark), BorderThickness = new Thickness(0), VerticalAlignment = VerticalAlignment.Center };
+        var allTheirsBtn = new Button { Content = T("全部采用传入", "All Theirs"), CornerRadius = new CornerRadius(8), Padding = new Thickness(10, 5, 10, 5), FontSize = 11.5, Background = GitXPalette.PillBrush(dark), BorderThickness = new Thickness(0), VerticalAlignment = VerticalAlignment.Center };
+        Grid.SetColumn(allOursBtn, 1);
+        Grid.SetColumn(allTheirsBtn, 2);
+        headerGrid.Children.Add(allOursBtn);
+        headerGrid.Children.Add(allTheirsBtn);
+        root.Children.Add(headerGrid);
+
+        var body = new Grid { ColumnSpacing = 12 };
+        body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(220) });
+        body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+        var blockListCard = new Border
+        {
+            Background = GitXPalette.CardBrush(dark), BorderBrush = GitXPalette.BorderBrush(dark),
+            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Padding = new Thickness(10)
+        };
+        var blockListHost = new StackPanel { Spacing = 4 };
+        blockListCard.Child = new ScrollViewer { Content = blockListHost, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        body.Children.Add(blockListCard);
+
+        var rightCard = new Border
+        {
+            Background = GitXPalette.CardBrush(dark), BorderBrush = GitXPalette.BorderBrush(dark),
+            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Padding = new Thickness(12)
+        };
+        var rightGrid = new Grid { RowSpacing = 10 };
+        rightGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        rightGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        rightGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+
+        var compareRow = new Grid { ColumnSpacing = 10 };
+        compareRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        compareRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        TextBlock MakePaneText() => new() { FontFamily = GitXPalette.MonoFont, FontSize = 11.5, IsTextSelectionEnabled = true };
+        var oursText = MakePaneText();
+        var theirsText = MakePaneText();
+        var baseText = MakePaneText();
+        Border MakeCodeCard(string label, Windows.UI.Color tint, TextBlock content) => new()
+        {
+            Background = GitXPalette.PillBrush(dark),
+            BorderBrush = GitXPalette.GetBrush(Windows.UI.Color.FromArgb(72, tint.R, tint.G, tint.B)),
+            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(10, 8, 10, 8),
+            Child = new Grid
+            {
+                RowSpacing = 5,
+                RowDefinitions = { new RowDefinition { Height = GridLength.Auto }, new RowDefinition { Height = new GridLength(1, GridUnitType.Star) } },
+                Children =
+                {
+                    new TextBlock { Text = label, FontSize = 11, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = GitXPalette.GetBrush(tint) },
+                }
+            }
+        };
+        var oursCard = MakeCodeCard(T("当前版本 (Ours)", "Ours"), GitXPalette.ChangeColor('A', dark), oursText);
+        var oursScroller = new ScrollViewer { Content = oursText, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollMode = ScrollMode.Enabled };
+        Grid.SetRow(oursScroller, 1);
+        ((Grid)oursCard.Child).Children.Add(oursScroller);
+
+        var theirsCard = MakeCodeCard(T("传入版本 (Theirs)", "Theirs"), GitXPalette.AccentBrush(dark).Color, theirsText);
+        var theirsScroller = new ScrollViewer { Content = theirsText, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollMode = ScrollMode.Enabled };
+        Grid.SetRow(theirsScroller, 1);
+        ((Grid)theirsCard.Child).Children.Add(theirsScroller);
+
+        compareRow.Children.Add(oursCard);
+        Grid.SetColumn(theirsCard, 1);
+        compareRow.Children.Add(theirsCard);
+        rightGrid.Children.Add(compareRow);
+
+        var midStack = new StackPanel { Spacing = 6 };
+        var baseCard = new Border
+        {
+            Background = GitXPalette.PillBrush(dark), BorderBrush = GitXPalette.BorderBrush(dark),
+            BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(10, 6, 10, 6),
+            Visibility = Visibility.Collapsed,
+            Child = new StackPanel { Spacing = 2, Children = { new TextBlock { Text = T("共同祖先 (Base)", "Common Base"), FontSize = 10.5, Foreground = GitXPalette.TextSecondary(dark) }, new ScrollViewer { MaxHeight = 72, Content = baseText, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollMode = ScrollMode.Enabled } } }
+        };
+        var strategyHost = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch };
+        midStack.Children.Add(baseCard);
+        midStack.Children.Add(strategyHost);
+        Grid.SetRow(midStack, 1);
+        rightGrid.Children.Add(midStack);
+
+        var editBox = new TextBox
+        {
+            Header = T("合并结果（可手动微调）", "Merged Result (editable)"),
+            AcceptsReturn = true,
+            FontFamily = GitXPalette.MonoFont,
+            FontSize = 12,
+            CornerRadius = new CornerRadius(9),
+            VerticalAlignment = VerticalAlignment.Stretch
+        };
+        Grid.SetRow(editBox, 2);
+        rightGrid.Children.Add(editBox);
+
+        rightCard.Child = rightGrid;
+        Grid.SetColumn(rightCard, 1);
+        body.Children.Add(rightCard);
+
+        Grid.SetRow(body, 1);
+        root.Children.Add(body);
+        dialog.Content = root;
+
+        string ModeLabel(string m) => m switch
+        {
+            "ours" => T("当前", "Ours"),
+            "theirs" => T("传入", "Theirs"),
+            "both" => T("当前+传入", "Ours+Theirs"),
+            "reverse" => T("传入+当前", "Theirs+Ours"),
+            _ => T("手动", "Custom")
+        };
+
+        void ApplyStrategy(int idx, string mode)
+        {
+            var b = doc.Blocks[idx];
+            modes[idx] = mode;
+            if (mode != "edit")
+            {
+                results[idx] = mode switch
+                {
+                    "ours" => b.Ours,
+                    "theirs" => b.Theirs,
+                    "both" => b.Ours + b.Theirs,
+                    "reverse" => b.Theirs + b.Ours,
+                    _ => results[idx]
+                };
+            }
+        }
+
+        void Render()
+        {
+            blockListHost.Children.Clear();
+            for (int i = 0; i < doc.Blocks.Count; i++)
+            {
+                int idx = i;
+                bool active = idx == selectedIdx;
+                var row = new Grid { ColumnSpacing = 6 };
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                row.Children.Add(new TextBlock
+                {
+                    Text = T($"冲突块 #{idx + 1}", $"Block #{idx + 1}"), FontSize = 12,
+                    FontWeight = active ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal,
+                    Foreground = GitXPalette.TextPrimary(dark), VerticalAlignment = VerticalAlignment.Center
+                });
+                var pill = GitXPalette.CreatePillBadge(ModeLabel(modes[idx]),
+                    modes[idx] == "theirs" ? GitXPalette.AccentBrush(dark).Color : GitXPalette.ChangeColor('A', dark),
+                    modes[idx] == "theirs" ? GitXPalette.AccentSoftBrush(dark).Color : GitXPalette.ChangeSoftBrush('A', dark).Color, 9.5);
+                Grid.SetColumn(pill, 1);
+                row.Children.Add(pill);
+                var btn = new Button
+                {
+                    Content = row, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                    Padding = new Thickness(8, 7, 8, 7), CornerRadius = new CornerRadius(8),
+                    BorderThickness = new Thickness(active ? 1 : 0),
+                    BorderBrush = active ? GitXPalette.AccentBrush(dark) : null,
+                    Background = active ? GitXPalette.AccentSoftBrush(dark) : GitXPalette.TransparentBrush
+                };
+                btn.Click += (_, _) => { selectedIdx = idx; Render(); };
+                blockListHost.Children.Add(btn);
+            }
+
+            var block = doc.Blocks[selectedIdx];
+            oursText.Text = block.Ours;
+            theirsText.Text = block.Theirs;
+            if (block.Base != null)
+            {
+                baseText.Text = block.Base;
+                baseCard.Visibility = Visibility.Visible;
+            }
+            else baseCard.Visibility = Visibility.Collapsed;
+
+            strategyHost.Content = SheetSegmentedControl(
+                [
+                    ("ours", T("当前 (Ours)", "Ours")),
+                    ("theirs", T("传入 (Theirs)", "Theirs")),
+                    ("both", T("当前 + 传入", "Ours + Theirs")),
+                    ("reverse", T("传入 + 当前", "Theirs + Ours")),
+                    ("edit", T("手动编辑", "Manual"))
+                ],
+                modes[selectedIdx],
+                next => { ApplyStrategy(selectedIdx, next); Render(); });
+
+            suppressingEdit = true;
+            editBox.Text = results[selectedIdx];
+            suppressingEdit = false;
+        }
+
+        editBox.TextChanged += (_, _) =>
+        {
+            if (suppressingEdit) return;
+            results[selectedIdx] = editBox.Text;
+            modes[selectedIdx] = "edit";
+        };
+        allOursBtn.Click += (_, _) =>
+        {
+            for (int i = 0; i < doc.Blocks.Count; i++) ApplyStrategy(i, "ours");
+            Render();
+        };
+        allTheirsBtn.Click += (_, _) =>
+        {
+            for (int i = 0; i < doc.Blocks.Count; i++) ApplyStrategy(i, "theirs");
+            Render();
+        };
+
+        Render();
+        ContentDialogResult outcome;
+        try { outcome = await dialog.ShowAsync(); }
+        finally
+        {
+            blockListHost.Children.Clear();
+            ScheduleMemoryTrim();
+        }
+        if (outcome != ContentDialogResult.Primary) return;
+
+        var normalized = results.Select(r => r.ReplaceLineEndings(newline)).ToArray();
+        var text = doc.Resolve(normalized);
+        await RunGit(() => currentRepo.Resolve(c, "edit", doc, text));
     }
 
     private async Task NewTree()

@@ -14,6 +14,11 @@
             <Color x:Key="SystemAccentColorDark1">#FF2563EB</Color>
             <Color x:Key="SystemAccentColorDark2">#FF1D4ED8</Color>
             <Color x:Key="SystemAccentColorDark3">#FF1E40AF</Color>
+            <DataTemplate x:Key="GitXDiffLineTemplate">
+                <Border Background="{Binding Fill}">
+                    <TextBlock Text="{Binding Text}" FontFamily="Consolas" FontSize="12" Padding="8,2,18,2" IsTextSelectionEnabled="True" />
+                </Border>
+            </DataTemplate>
             <ResourceDictionary.ThemeDictionaries>
                 <ResourceDictionary x:Key="Light">
                     <SolidColorBrush x:Key="GitXCanvasBrush" Color="#FFF4F6FA" />

@@ -1,9 +1,11 @@
 using GitX.Client;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Media;
 using System.Diagnostics;
 using Windows.UI;
+using Windows.UI.Text;
 
 namespace GitX.Desktop;
 
@@ -143,19 +145,18 @@ public sealed partial class MainWindow
             BorderBrush = GitXPalette.BorderBrush(dark),
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(10),
-            Padding = new Thickness(12, 10, 12, 10),
+            Padding = new Thickness(14, 12, 4, 12),
             Child = new ScrollViewer
             {
-                MaxHeight = 290,
-                Content = Note(string.IsNullOrWhiteSpace(release.Notes)
-                    ? T("暂无更新说明。", "No release notes provided.")
-                    : release.Notes)
+                MaxHeight = Math.Clamp(Shell.ActualHeight - 320, 220, 380),
+                Padding = new Thickness(0, 0, 12, 0),
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                Content = RenderReleaseNotes(release.Notes, release.Version.ToString(), dark)
             }
         };
 
         var dialog = new ContentDialog
         {
-            XamlRoot = Shell.XamlRoot, RequestedTheme = Shell.RequestedTheme,
             Title = T($"发现新版本 GitX v{release.Version}", $"New Version GitX v{release.Version}"),
             PrimaryButtonText = T("下载并更新", "Download & Update"),
             SecondaryButtonText = T("跳过此版本", "Skip Version"),
@@ -163,6 +164,7 @@ public sealed partial class MainWindow
             DefaultButton = ContentDialogButton.Primary,
             Content = Form(headerPills, notesBox)
         };
+        ConfigureSheetDialog(dialog, 560);
         var choice = await dialog.ShowAsync();
         if (choice == ContentDialogResult.Secondary)
         {
@@ -187,7 +189,7 @@ public sealed partial class MainWindow
         var progressHeader = new Grid();
         progressHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         progressHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        progressHeader.Children.Add(new TextBlock { Text = $"GitX-v{release.Version}-Windows-x64.exe", FontSize = 12, FontFamily = new FontFamily("Consolas"), TextTrimming = TextTrimming.CharacterEllipsis });
+        progressHeader.Children.Add(new TextBlock { Text = $"GitX-v{release.Version}-Windows-x64.exe", FontSize = 12, FontFamily = GitXPalette.MonoFont, TextTrimming = TextTrimming.CharacterEllipsis });
         Grid.SetColumn(percentText, 1);
         progressHeader.Children.Add(percentText);
 
@@ -230,7 +232,15 @@ public sealed partial class MainWindow
             progressDialog.Hide();
             try { await dialogTask; } catch { }
         }
-        if (downloadError != null) throw downloadError;
+        if (downloadError != null)
+        {
+            Release.ClearCache();
+            lastUpdateResult = null;
+            lastUpdateError = downloadError.Message;
+            Notice.Text = downloadError.Message;
+            await ShowInfoDialog(T("更新失败", "Update Failed"), downloadError.Message);
+            return;
+        }
         if (path == null) return;
 
         bool started = false;
@@ -271,6 +281,165 @@ public sealed partial class MainWindow
                 catch { }
             }
         }
+    }
+
+    private UIElement RenderReleaseNotes(string notes, string version, bool dark)
+    {
+        var blocks = ReleaseNotes.Parse(notes, version);
+        var host = new StackPanel { Spacing = 7 };
+        if (blocks.Length == 0)
+        {
+            host.Children.Add(new TextBlock
+            {
+                Text = T("暂无更新说明。", "No release notes provided."),
+                FontSize = 12.5,
+                Foreground = GitXPalette.TextSecondary(dark)
+            });
+            return host;
+        }
+
+        var consolas = new FontFamily("Consolas");
+        var primary = GitXPalette.TextPrimary(dark);
+        var secondary = GitXPalette.TextSecondary(dark);
+        var accent = GitXPalette.AccentBrush(dark);
+
+        TextBlock BuildRichText(ReleaseNoteSpan[] spans, double fontSize, Brush defaultFg, bool baseBold = false)
+        {
+            var tb = new TextBlock
+            {
+                FontSize = fontSize,
+                Foreground = defaultFg,
+                TextWrapping = TextWrapping.Wrap,
+                IsTextSelectionEnabled = true,
+                LineHeight = fontSize * 1.48
+            };
+            foreach (var span in spans)
+            {
+                var run = new Run { Text = span.Text };
+                if (baseBold || span.Bold) run.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+                if (span.Italic) run.FontStyle = FontStyle.Italic;
+                if (span.Code)
+                {
+                    run.FontFamily = consolas;
+                    run.Foreground = accent;
+                    run.FontSize = Math.Max(11, fontSize - 0.5);
+                }
+
+                if (!string.IsNullOrEmpty(span.LinkUrl))
+                {
+                    var url = span.LinkUrl;
+                    var link = new Hyperlink { Foreground = accent };
+                    link.Inlines.Add(run);
+                    link.Click += (_, _) => OpenExternalUrl(url);
+                    tb.Inlines.Add(link);
+                }
+                else
+                {
+                    tb.Inlines.Add(run);
+                }
+            }
+            return tb;
+        }
+
+        for (int i = 0; i < blocks.Length; i++)
+        {
+            var block = blocks[i];
+            bool first = i == 0;
+            switch (block.Kind)
+            {
+                case ReleaseNoteBlockKind.Heading:
+                {
+                    double size = block.Level switch { 1 => 16, 2 => 14.5, _ => 13 };
+                    var tb = BuildRichText(block.Spans, size, primary, baseBold: true);
+                    tb.Margin = new Thickness(0, first ? 0 : (block.Level <= 2 ? 8 : 5), 0, 1);
+                    host.Children.Add(tb);
+                    break;
+                }
+                case ReleaseNoteBlockKind.ListItem:
+                {
+                    var row = new Grid
+                    {
+                        ColumnSpacing = 7,
+                        Margin = new Thickness(Math.Min(block.Level, 4) * 16, 0, 0, 0)
+                    };
+                    row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(14) });
+                    row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                    var marker = new TextBlock
+                    {
+                        Text = block.Marker,
+                        FontSize = 12.5,
+                        FontWeight = Microsoft.UI.Text.FontWeights.Bold,
+                        Foreground = accent,
+                        HorizontalAlignment = HorizontalAlignment.Right,
+                        VerticalAlignment = VerticalAlignment.Top,
+                        Margin = new Thickness(0, 0.5, 0, 0)
+                    };
+                    var text = BuildRichText(block.Spans, 12.5, primary);
+                    Grid.SetColumn(text, 1);
+                    row.Children.Add(marker);
+                    row.Children.Add(text);
+                    host.Children.Add(row);
+                    break;
+                }
+                case ReleaseNoteBlockKind.Quote:
+                {
+                    var quoteCard = new Border
+                    {
+                        Background = GitXPalette.AccentSoftBrush(dark),
+                        BorderBrush = accent,
+                        BorderThickness = new Thickness(3, 0, 0, 0),
+                        CornerRadius = new CornerRadius(6),
+                        Padding = new Thickness(10, 7, 10, 7),
+                        Margin = new Thickness(0, 2, 0, 2),
+                        Child = BuildRichText(block.Spans, 12, secondary)
+                    };
+                    host.Children.Add(quoteCard);
+                    break;
+                }
+                case ReleaseNoteBlockKind.CodeBlock:
+                {
+                    var codeCard = new Border
+                    {
+                        Background = GitXPalette.PillBrush(dark),
+                        BorderBrush = GitXPalette.BorderBrush(dark),
+                        BorderThickness = new Thickness(1),
+                        CornerRadius = new CornerRadius(8),
+                        Padding = new Thickness(10, 8, 10, 8),
+                        Child = new ScrollViewer
+                        {
+                            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+                            HorizontalScrollMode = ScrollMode.Enabled,
+                            Content = new TextBlock
+                            {
+                                Text = block.RawText,
+                                FontFamily = consolas,
+                                FontSize = 11.5,
+                                Foreground = primary,
+                                IsTextSelectionEnabled = true
+                            }
+                        }
+                    };
+                    host.Children.Add(codeCard);
+                    break;
+                }
+                case ReleaseNoteBlockKind.Divider:
+                {
+                    host.Children.Add(new Border
+                    {
+                        Height = 1,
+                        Background = GitXPalette.BorderBrush(dark),
+                        Margin = new Thickness(0, 4, 0, 4)
+                    });
+                    break;
+                }
+                default:
+                {
+                    host.Children.Add(BuildRichText(block.Spans, 12.5, primary));
+                    break;
+                }
+            }
+        }
+        return host;
     }
 
     private async Task ShowInfoDialog(string title, string message)

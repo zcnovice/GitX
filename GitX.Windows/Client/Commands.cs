@@ -6,9 +6,11 @@ namespace GitX.Client;
 internal static class Commands
 {
     private static readonly Encoding Utf8 = new UTF8Encoding(false);
+    private static string? cachedGit;
 
     public static string FindGit()
     {
+        if (cachedGit != null && File.Exists(cachedGit)) return cachedGit;
         string name = OperatingSystem.IsWindows() ? "git.exe" : "git";
         var directories = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator)
             .Select(p => p.Trim('"')).Where(Path.IsPathFullyQualified).ToList();
@@ -17,7 +19,7 @@ internal static class Commands
             directories.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Git", "cmd"));
             directories.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Git", "cmd"));
         }
-        return directories.Select(d => Path.Combine(d, name)).FirstOrDefault(File.Exists)
+        return cachedGit = directories.Select(d => Path.Combine(d, name)).FirstOrDefault(File.Exists)
             ?? throw new FileNotFoundException("请先安装 Git for Windows。 / Install Git for Windows first.");
     }
 
