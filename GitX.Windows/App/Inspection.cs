@@ -18,6 +18,7 @@ public sealed partial class MainWindow
             CommitDiffTitle.Text = title;
             CommitDiffHint.Text = lines.Length == 0 ? T("没有可预览的差异", "No diff available") : "";
             CommitDiffLines.ItemsSource = lines.Select(line => new LineItem(line)).ToArray();
+            UpdateBackToSplitVisibility();
             return;
         }
         SetTopMode("workspace", refresh: false);
@@ -226,12 +227,16 @@ public sealed partial class MainWindow
         rightTop.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         rightTop.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         rightTop.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        rightTop.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var detailTitle = new TextBlock { FontSize = 12.5, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+        var jumpBtn = new Button { Content = T("定位提交", "Jump"), CornerRadius = new CornerRadius(7), Padding = new Thickness(9, 4, 9, 4), FontSize = 11, Background = GitXPalette.PillBrush(dark), BorderThickness = new Thickness(0) };
         var blameBtn = new Button { Content = "Blame", CornerRadius = new CornerRadius(7), Padding = new Thickness(9, 4, 9, 4), FontSize = 11, Background = GitXPalette.PillBrush(dark), BorderThickness = new Thickness(0) };
         var restoreBtn = new Button { Content = T("恢复此版本", "Restore"), CornerRadius = new CornerRadius(7), Padding = new Thickness(9, 4, 9, 4), FontSize = 11, Background = GitXPalette.AccentSoftBrush(dark), Foreground = GitXPalette.AccentBrush(dark), BorderThickness = new Thickness(0) };
         rightTop.Children.Add(detailTitle);
-        Grid.SetColumn(blameBtn, 1);
-        Grid.SetColumn(restoreBtn, 2);
+        Grid.SetColumn(jumpBtn, 1);
+        Grid.SetColumn(blameBtn, 2);
+        Grid.SetColumn(restoreBtn, 3);
+        rightTop.Children.Add(jumpBtn);
         rightTop.Children.Add(blameBtn);
         rightTop.Children.Add(restoreBtn);
         rightGrid.Children.Add(rightTop);
@@ -270,7 +275,7 @@ public sealed partial class MainWindow
 
             repeater.ItemsSource = null;
             viewerScroll.ChangeView(0, 0, null, true);
-            blameBtn.IsEnabled = restoreBtn.IsEnabled = selected != null;
+            jumpBtn.IsEnabled = blameBtn.IsEnabled = restoreBtn.IsEnabled = selected != null;
             modeHost.Content = SheetSegmentedControl(
                 [("diff", T("与工作区对比", "Diff vs Working")), ("source", T("历史源码", "Source"))],
                 viewMode,
@@ -378,6 +383,13 @@ public sealed partial class MainWindow
         }
 
         filterBox.TextChanged += (_, _) => RenderList();
+        jumpBtn.Click += (_, _) =>
+        {
+            if (selected == null) return;
+            var targetHash = selected.Hash;
+            pendingAction = () => JumpToCommitAsync(targetHash);
+            dialog.Hide();
+        };
         blameBtn.Click += (_, _) =>
         {
             if (selected == null) return;
@@ -466,8 +478,10 @@ public sealed partial class MainWindow
 
         var commitTitle = new TextBlock { FontSize = 12.5, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
         var actionsRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        var jumpBtn = new Button { Content = T("定位提交", "Jump to Commit"), CornerRadius = new CornerRadius(7), Padding = new Thickness(9, 4, 9, 4), FontSize = 11, Background = GitXPalette.PillBrush(dark), BorderThickness = new Thickness(0), IsEnabled = false };
         var prevBtn = new Button { Content = T("追溯上一版本", "Blame Previous"), CornerRadius = new CornerRadius(7), Padding = new Thickness(9, 4, 9, 4), FontSize = 11, Background = GitXPalette.PillBrush(dark), BorderThickness = new Thickness(0), IsEnabled = false };
         var mainPreviewBtn = new Button { Content = T("在主界面查看", "Open in Main"), CornerRadius = new CornerRadius(7), Padding = new Thickness(9, 4, 9, 4), FontSize = 11, Background = GitXPalette.AccentSoftBrush(dark), Foreground = GitXPalette.AccentBrush(dark), BorderThickness = new Thickness(0), IsEnabled = false };
+        actionsRow.Children.Add(jumpBtn);
         actionsRow.Children.Add(prevBtn);
         actionsRow.Children.Add(mainPreviewBtn);
         var metaStack = new StackPanel { Spacing = 6 };
@@ -506,6 +520,7 @@ public sealed partial class MainWindow
             selectedLine = line;
             loadedDiff = null;
             repeater.ItemsSource = null;
+            jumpBtn.IsEnabled = line != null && !line.Uncommitted;
             prevBtn.IsEnabled = line?.PreviousHash != null;
             mainPreviewBtn.IsEnabled = false;
             if (line == null)
@@ -572,6 +587,13 @@ public sealed partial class MainWindow
         {
             var line = list.SelectedItem is ListViewItem { Tag: BlameLine b } ? b : null;
             _ = LoadCommitDiffAsync(line);
+        };
+        jumpBtn.Click += (_, _) =>
+        {
+            if (selectedLine == null || selectedLine.Uncommitted) return;
+            var targetHash = selectedLine.Hash;
+            pendingAction = () => JumpToCommitAsync(targetHash);
+            dialog.Hide();
         };
         prevBtn.Click += (_, _) =>
         {

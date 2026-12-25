@@ -321,6 +321,7 @@ public sealed partial class MainWindow
         rightHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         rightHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         rightHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        rightHeader.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
         var diffFileTitle = new TextBlock
         {
@@ -341,6 +342,13 @@ public sealed partial class MainWindow
             Padding = new Thickness(9, 4, 9, 4), FontSize = 11,
             Background = GitXPalette.PillBrush(dark), BorderThickness = new Thickness(0), IsEnabled = false
         };
+        var jumpCommitBtn = new Button
+        {
+            Content = T("定位提交", "Jump to Commit"), CornerRadius = new CornerRadius(7),
+            Padding = new Thickness(9, 4, 9, 4), FontSize = 11,
+            Background = GitXPalette.AccentSoftBrush(dark), Foreground = GitXPalette.AccentBrush(dark),
+            BorderThickness = new Thickness(0), IsEnabled = false, Visibility = Visibility.Collapsed
+        };
         rightHeader.Children.Add(diffFileTitle);
         Grid.SetColumn(diffStatPills, 1);
         rightHeader.Children.Add(diffStatPills);
@@ -348,6 +356,8 @@ public sealed partial class MainWindow
         rightHeader.Children.Add(historyBtn);
         Grid.SetColumn(blameBtn, 3);
         rightHeader.Children.Add(blameBtn);
+        Grid.SetColumn(jumpCommitBtn, 4);
+        rightHeader.Children.Add(jumpCommitBtn);
         rightGrid.Children.Add(rightHeader);
 
         var diffHint = new TextBlock
@@ -428,9 +438,13 @@ public sealed partial class MainWindow
             diffStatPills.Children.Clear();
             diffRepeater.ItemsSource = null;
             historyBtn.IsEnabled = blameBtn.IsEnabled = false;
+            jumpCommitBtn.IsEnabled = false;
 
             if (commitMode)
             {
+                historyBtn.Visibility = blameBtn.Visibility = Visibility.Collapsed;
+                jumpCommitBtn.Visibility = Visibility.Visible;
+                jumpCommitBtn.IsEnabled = selectedCommit != null;
                 if (selectedCommit == null)
                 {
                     diffFileTitle.Text = T("差异提交", "Commits");
@@ -460,6 +474,9 @@ public sealed partial class MainWindow
                 }
                 return;
             }
+
+            historyBtn.Visibility = blameBtn.Visibility = Visibility.Visible;
+            jumpCommitBtn.Visibility = Visibility.Collapsed;
 
             if (selectedFile == null)
             {
@@ -739,6 +756,13 @@ public sealed partial class MainWindow
             var path = selectedFile.Path;
             var rev = CurrentTarget().IsWorkingTree ? null : CurrentTarget().Ref;
             pendingInspect = () => OpenBlame(path, rev);
+            dialog.Hide();
+        };
+        jumpCommitBtn.Click += (_, _) =>
+        {
+            if (selectedCommit == null) return;
+            var targetHash = selectedCommit.Hash;
+            pendingInspect = () => JumpToCommitAsync(targetHash);
             dialog.Hide();
         };
 
