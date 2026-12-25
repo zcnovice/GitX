@@ -654,6 +654,7 @@ enum GitService {
         try await GitRunner.shared.run(args: args, in: path)
     }
 
+    /// 提交选中文件的工作区内容，保留选区外原有的暂存内容。
     static func commitSelectedFiles(
         at path: String,
         files: [GitFileChange],
@@ -687,6 +688,7 @@ enum GitService {
             }
         }
 
+        // 重命名需要同时提交旧路径的删除和新路径的新增。
         var commitPaths: [String] = []
         var seenPaths = Set<String>()
         for file in files {
@@ -697,74 +699,55 @@ enum GitService {
                 commitPaths.append(file.path)
             }
         }
+        // --only 要求路径已在索引中，新文件只需登记为待添加。
         let untrackedPaths = files.filter(\.isUntracked).map(\.path)
-        let hasHead = await hasHeadCommit(at: path)
-
-        if hasHead {
-            var addedUntracked = false
-            if !untrackedPaths.isEmpty {
-                try await GitRunner.shared.run(args: ["add", "--"] + untrackedPaths, in: path)
-                addedUntracked = true
-            }
-
-            var args = ["commit"]
-            if amend { args.append("--amend") }
-            args.append(contentsOf: ["--only", "-m", message, "--"])
-            args.append(contentsOf: commitPaths)
-
-            do {
-                try await GitRunner.shared.run(args: args, in: path)
-            } catch {
-                if addedUntracked {
-                    _ = try? await GitRunner.shared.run(
-                        args: ["reset", "HEAD", "--"] + untrackedPaths,
-                        in: path,
-                        allowFailure: true
-                    )
-                }
-                throw error
-            }
-        } else {
-            // Unborn branch: preserve any previously staged files outside this selection.
-            let stagedRes = try? await GitRunner.shared.run(
-                args: ["diff", "--cached", "--name-only", "-z"],
-                in: path,
-                allowFailure: true
+        if !untrackedPaths.isEmpty {
+            try await GitRunner.shared.run(
+                args: ["--literal-pathspecs", "add", "--intent-to-add", "--"] + untrackedPaths,
+                in: path
             )
-            let previouslyStaged = (stagedRes?.stdout ?? "")
-                .split(separator: "\0", omittingEmptySubsequences: true)
-                .map(String.init)
-            let otherStaged = previouslyStaged.filter { !seenPaths.contains($0) }
+        }
 
-            if !otherStaged.isEmpty {
-                _ = try? await GitRunner.shared.run(
-                    args: ["rm", "--cached", "--"] + otherStaged,
-                    in: path,
-                    allowFailure: true
+        // 首次提交也可以指定路径，由 Git 保留选区外的索引条目。
+        var args = ["--literal-pathspecs", "commit"]
+        if amend { args.append("--amend") }
+        args.append(contentsOf: ["--only", "-m", message, "--"])
+        args.append(contentsOf: commitPaths)
+
+        do {
+            try await GitRunner.shared.run(args: args, in: path)
+        } catch let commitError {
+            do {
+                try await clearCommitIntents(at: path, paths: untrackedPaths)
+            } catch let cleanupError {
+                throw GitError.commitCleanupFailed(
+                    commit: commitError.localizedDescription,
+                    cleanup: cleanupError.localizedDescription
                 )
             }
-
-            do {
-                try await GitRunner.shared.run(args: ["add", "--"] + commitPaths, in: path)
-                try await GitRunner.shared.run(args: ["commit", "-m", message], in: path)
-                if !otherStaged.isEmpty {
-                    _ = try? await GitRunner.shared.run(
-                        args: ["add", "--"] + otherStaged,
-                        in: path,
-                        allowFailure: true
-                    )
-                }
-            } catch {
-                if !otherStaged.isEmpty {
-                    _ = try? await GitRunner.shared.run(
-                        args: ["add", "--"] + otherStaged,
-                        in: path,
-                        allowFailure: true
-                    )
-                }
-                throw error
-            }
+            throw commitError
         }
+    }
+
+    /// 清理此次提交登记的待添加条目，跳过已被其他操作实际暂存的路径。
+    private static func clearCommitIntents(at path: String, paths: [String]) async throws {
+        guard !paths.isEmpty else { return }
+        // 比较 Git 的两种待添加显示模式，即使工作区文件已被删除也能找出该条目。
+        let diffArgs = ["--literal-pathspecs", "diff", "--cached", "--name-only", "-z", "--no-renames"]
+        let includingIntents = try await GitRunner.shared.run(
+            args: diffArgs + ["--ita-visible-in-index", "--"] + paths,
+            in: path
+        )
+        let staged = try await GitRunner.shared.run(
+            args: diffArgs + ["--ita-invisible-in-index", "--"] + paths,
+            in: path
+        )
+        let stagedPaths = Set(staged.stdout.split(separator: "\0"))
+        let pendingPaths = includingIntents.stdout.split(separator: "\0")
+            .filter { !stagedPaths.contains($0) }
+            .map(String.init)
+        guard !pendingPaths.isEmpty else { return }
+        try await GitRunner.shared.run(args: ["--literal-pathspecs", "rm", "--cached", "--"] + pendingPaths, in: path)
     }
 
     static func lastCommitMessage(at path: String) async -> (subject: String, body: String) {

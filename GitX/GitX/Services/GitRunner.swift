@@ -19,6 +19,8 @@ struct GitRawCommandResult: Sendable {
 enum GitError: LocalizedError, Sendable {
     case gitNotFound
     case commandFailed(args: [String], exitCode: Int32, stderr: String)
+    // 同时保留提交失败和暂存区清理失败的信息。
+    case commitCleanupFailed(commit: String, cleanup: String)
     case directoryNotFound(String)
     case invalidRepository(String)
     case cancelled
@@ -33,6 +35,11 @@ enum GitError: LocalizedError, Sendable {
                 return trimmed
             }
             return L10n.t("git \(args.prefix(3).joined(separator: " ")) 执行失败（退出码 \(code)）", "git \(args.prefix(3).joined(separator: " ")) failed (exit code \(code))")
+        case let .commitCleanupFailed(commit, cleanup):
+            return L10n.t(
+                "提交失败：\(commit)\n清理待添加条目失败：\(cleanup)",
+                "Commit failed: \(commit)\nCould not clear intent-to-add entries: \(cleanup)"
+            )
         case let .directoryNotFound(path):
             return L10n.t("目录不存在：\(path)", "Directory does not exist: \(path)")
         case let .invalidRepository(path):

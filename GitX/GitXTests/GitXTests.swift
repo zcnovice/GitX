@@ -1015,6 +1015,56 @@ struct ChangeListTests {
         #expect(otherScope.filter { !$0.isDirectory }.count == 3)
     }
 
+    /// 验证首次按组提交的成功和失败路径都保留组外暂存内容。
+    @Test(arguments: [false, true])
+    func firstChangelistCommitPreservesUnselectedIndex(rejectCommit: Bool) async throws {
+        let repository = FileManager.default.temporaryDirectory
+            .appendingPathComponent("GitXFirstChangelist-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: repository, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: repository) }
+
+        let path = repository.path
+        try await GitRunner.shared.run(args: ["init", "-b", "main"], in: path)
+        try await GitRunner.shared.run(args: ["config", "user.name", "Tester"], in: path)
+        try await GitRunner.shared.run(args: ["config", "user.email", "tester@example.com"], in: path)
+        try await GitRunner.shared.run(args: ["config", "commit.gpgsign", "false"], in: path)
+        try await GitRunner.shared.run(args: ["config", "core.hooksPath", ".git/empty-hooks"], in: path)
+
+        // 组外文件在暂存后继续编辑，让索引与工作区包含不同内容。
+        let outside = repository.appendingPathComponent("outside.txt")
+        try "staged version\n".write(to: outside, atomically: true, encoding: .utf8)
+        try await GitRunner.shared.run(args: ["add", "--", "outside.txt"], in: path)
+        try "working version\n".write(to: outside, atomically: true, encoding: .utf8)
+        try "selected version\n".write(
+            to: repository.appendingPathComponent("inside.txt"), atomically: true, encoding: .utf8
+        )
+        let before = try await GitService.workingChanges(at: path)
+        let selected = try #require(before.changes.first { $0.path == "inside.txt" })
+        #expect(selected.isUntracked)
+
+        if rejectCommit {
+            // Git 拒绝空提交说明，此时应撤销本次登记的待添加条目。
+            await #expect(throws: GitError.self) {
+                try await GitService.commitSelectedFiles(at: path, files: [selected], message: "")
+            }
+            let after = try await GitService.workingChanges(at: path)
+            let untracked = try #require(after.changes.first { $0.path == "inside.txt" })
+            #expect(untracked.isUntracked)
+            #expect(await !GitService.hasHeadCommit(at: path))
+        } else {
+            try await GitService.commitSelectedFiles(at: path, files: [selected], message: "first commit")
+            let committed = try await GitRunner.shared.run(
+                args: ["ls-tree", "-r", "--name-only", "HEAD"], in: path
+            ).stdout
+            #expect(committed == "inside.txt\n")
+        }
+
+        // 无论提交结果如何，原有暂存版本和工作区版本都应保留。
+        let staged = try await GitRunner.shared.run(args: ["show", ":outside.txt"], in: path).stdout
+        #expect(staged == "staged version\n")
+        #expect(try String(contentsOf: outside, encoding: .utf8) == "working version\n")
+    }
+
     @Test func gitServiceCommitsAndStashesSelectedChangelistFilesOnly() async throws {
         let tempBase = FileManager.default.temporaryDirectory
             .appendingPathComponent("GitXChangeListGit-\(UUID().uuidString)", isDirectory: true)
