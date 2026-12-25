@@ -6,7 +6,7 @@ enum GlassSplitAxis {
     case vertical
 }
 
-enum GlassSplitFocus: String, CaseIterable, Identifiable {
+enum GlassSplitFocus: String, CaseIterable, Identifiable, Codable, Sendable {
     case firstOnly
     case both
     case secondOnly
@@ -155,12 +155,13 @@ struct GlassSplitView<First: View, Second: View>: View {
     var minSecond: CGFloat = 180
     var spacing: CGFloat = 12
     var focus: GlassSplitFocus = .both
+    /// Fraction for proportional layouts, points for fixed layouts. Persist only when dragging ends.
+    var preferredSize: Binding<CGFloat?>? = nil
     var accentColor: Color = Color(hex: 0x3B82F6)
     @ViewBuilder let first: () -> First
     @ViewBuilder let second: () -> Second
 
-    @State private var storedFraction: CGFloat?
-    @State private var storedFirstSize: CGFloat?
+    @State private var localSize: CGFloat?
     @State private var dragStartFirstSize: CGFloat?
     @State private var coordinateSpaceId = UUID()
 
@@ -195,7 +196,7 @@ struct GlassSplitView<First: View, Second: View>: View {
                             dragStartFirstSize = base
                             updateSplit(targetFirstSize: base + delta, totalLength: totalLength)
                         },
-                        onDragEnded: { dragStartFirstSize = nil },
+                        onDragEnded: finishDrag,
                         onDoubleClick: resetSplit
                     )
                     .zIndex(4)
@@ -210,10 +211,18 @@ struct GlassSplitView<First: View, Second: View>: View {
         .coordinateSpace(name: coordinateSpaceId)
     }
 
+    private func finishDrag() {
+        dragStartFirstSize = nil
+        if let preferredSize, let localSize {
+            preferredSize.wrappedValue = localSize
+            self.localSize = nil
+        }
+    }
+
     private func resetSplit() {
         withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
-            storedFraction = nil
-            storedFirstSize = nil
+            localSize = nil
+            preferredSize?.wrappedValue = nil
         }
     }
 
@@ -221,15 +230,16 @@ struct GlassSplitView<First: View, Second: View>: View {
         let usable = max(0, totalLength - spacing)
         guard usable > 0 else { return (0, 0) }
 
+        let preference = localSize ?? preferredSize?.wrappedValue
         let desired: CGFloat
         let upperLimit: CGFloat
         switch sizing {
         case let .proportional(defaultFraction):
-            let fraction = storedFraction ?? defaultFraction
+            let fraction = preference ?? defaultFraction
             desired = usable * fraction
             upperLimit = usable
         case let .fixedFirst(defaultSize, maxFirst):
-            desired = storedFirstSize ?? defaultSize
+            desired = preference ?? defaultSize
             upperLimit = maxFirst ?? usable
         }
 
@@ -256,9 +266,9 @@ struct GlassSplitView<First: View, Second: View>: View {
 
         switch sizing {
         case .proportional:
-            storedFraction = clamped / usable
+            localSize = clamped / usable
         case .fixedFirst:
-            storedFirstSize = clamped
+            localSize = clamped
         }
     }
 

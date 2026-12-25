@@ -2,7 +2,6 @@ import SwiftUI
 
 struct HistoryView: View {
     @Bindable var model: RepositoryWorkspaceModel
-    @Binding var paneFocus: GlassSplitFocus
     var leadingInset: CGFloat = 16
     @Environment(\.colorScheme) private var scheme
     @Environment(\.appLanguage) private var lang
@@ -40,7 +39,8 @@ struct HistoryView: View {
                 minFirst: 200,
                 minSecond: 200,
                 spacing: 12,
-                focus: paneFocus,
+                focus: model.historyLayout.focus,
+                preferredSize: $model.historyLayout.graphFraction,
                 accentColor: GitXTheme.accentColor(for: model.repository.accentIndex)
             ) {
                 // Top: Commit Graph Card (integrated filter toolbar + column header + graph table)
@@ -363,16 +363,16 @@ struct HistoryView: View {
             let isDoubleClick = (NSApp.currentEvent?.clickCount ?? 1) >= 2
             if NSEvent.modifierFlags.contains(.command) {
                 model.toggleSecondCommitForComparison(row.commit)
-                if model.isComparingTwoCommits && paneFocus == .firstOnly {
+                if model.isComparingTwoCommits && model.historyLayout.focus == .firstOnly {
                     withAnimation(.spring(response: 0.24, dampingFraction: 0.88)) {
-                        paneFocus = .both
+                        model.historyLayout.focus = .both
                     }
                 }
             } else {
                 model.selectCommit(row.commit)
-                if isDoubleClick && paneFocus == .firstOnly {
+                if isDoubleClick && model.historyLayout.focus == .firstOnly {
                     withAnimation(.spring(response: 0.24, dampingFraction: 0.88)) {
-                        paneFocus = .both
+                        model.historyLayout.focus = .both
                     }
                 }
             }
@@ -578,9 +578,9 @@ struct HistoryView: View {
         .onTapGesture {
             let isDoubleClick = (NSApp.currentEvent?.clickCount ?? 1) >= 2
             model.selectUncommittedInHistory()
-            if isDoubleClick && paneFocus == .firstOnly {
+            if isDoubleClick && model.historyLayout.focus == .firstOnly {
                 withAnimation(.spring(response: 0.24, dampingFraction: 0.88)) {
-                    paneFocus = .both
+                    model.historyLayout.focus = .both
                 }
             }
         }
@@ -589,10 +589,11 @@ struct HistoryView: View {
     private var commitDetailPane: some View {
         GlassSplitView(
             axis: .horizontal,
-            sizing: .fixedFirst(defaultSize: 320, maxFirst: 520),
+            sizing: .fixedFirst(defaultSize: 320, maxFirst: HistoryPaneLayout.maxFileListWidth),
             minFirst: WorkspaceLayoutMetrics.historyDetailLeftMinWidth,
             minSecond: WorkspaceLayoutMetrics.historyDetailRightMinWidth,
             spacing: 12,
+            preferredSize: $model.historyLayout.fileListWidth,
             accentColor: GitXTheme.accentColor(for: model.repository.accentIndex)
         ) {
             // Left: Inline Uncommitted, Inline Two-Commit Compare, OR Commit Metadata + Changed Files

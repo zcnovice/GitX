@@ -109,6 +109,39 @@ final class RepoStorePersistence: Sendable {
         }
     }
 
+    // MARK: - History layout
+
+    private func historyLayoutURL(for repoId: UUID) -> URL {
+        baseDirectory.appendingPathComponent("history-layout-\(repoId.uuidString).json")
+    }
+
+    func loadHistoryLayout(for repoId: UUID) -> HistoryPaneLayout {
+        guard let data = try? Data(contentsOf: historyLayoutURL(for: repoId)),
+              var layout = try? JSONDecoder().decode(HistoryPaneLayout.self, from: data) else {
+            return HistoryPaneLayout()
+        }
+        if let fraction = layout.graphFraction, fraction <= 0 || fraction >= 1 {
+            layout.graphFraction = nil
+        }
+        if let width = layout.fileListWidth, width <= 0 || width > HistoryPaneLayout.maxFileListWidth {
+            layout.fileListWidth = nil
+        }
+        return layout
+    }
+
+    func saveHistoryLayout(_ layout: HistoryPaneLayout, for repoId: UUID) {
+        do {
+            try ensureDirectory()
+            try JSONEncoder().encode(layout).write(to: historyLayoutURL(for: repoId), options: .atomic)
+        } catch {
+            NSLog("Failed to save history layout: \(error.localizedDescription)")
+        }
+    }
+
+    func deleteHistoryLayout(for repoId: UUID) {
+        try? FileManager.default.removeItem(at: historyLayoutURL(for: repoId))
+    }
+
     // MARK: - Per-Repository Changelists
 
     private func changeListURL(for repoId: UUID) -> URL {

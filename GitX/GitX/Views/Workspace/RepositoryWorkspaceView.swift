@@ -7,7 +7,6 @@ struct RepositoryWorkspaceView: View {
     @Environment(\.appLanguage) private var lang
     @State private var statsScroll = ScrollActivityTracker()
     @State private var confirmDialog: GlassConfirmDialogData? = nil
-    @State private var historyPaneFocus: GlassSplitFocus = .both
 
     private var repository: SavedRepository { model.repository }
 
@@ -96,7 +95,6 @@ struct RepositoryWorkspaceView: View {
                                 }
                                 HistoryView(
                                     model: model,
-                                    paneFocus: $historyPaneFocus,
                                     leadingInset: store.showRepoRefDrawer ? 12 : 16
                                 )
                                     .frame(minWidth: 0, maxWidth: .infinity)
@@ -452,7 +450,7 @@ struct RepositoryWorkspaceView: View {
 
                 if model.selectedTab == .history {
                     HistoryPaneFocusSwitcher(
-                        focus: $historyPaneFocus,
+                        focus: $model.historyLayout.focus,
                         compact: isCompact
                     )
                 }

@@ -108,6 +108,13 @@ struct FlatFileTreeRow: Identifiable, Hashable, Sendable {
     }
 }
 
+struct HistoryPaneLayout: Equatable, Codable, Sendable {
+    static let maxFileListWidth: CGFloat = 520
+    var focus: GlassSplitFocus = .both
+    var graphFraction: CGFloat?
+    var fileListWidth: CGFloat?
+}
+
 @Observable
 @MainActor
 final class RepositoryWorkspaceModel {
@@ -178,6 +185,13 @@ final class RepositoryWorkspaceModel {
     private var activeDraftChangeListId: UUID? = nil
 
     // History & Graph
+    var historyLayout: HistoryPaneLayout {
+        didSet {
+            if historyLayout != oldValue {
+                appStore?.saveHistoryLayout(historyLayout, for: repository.id)
+            }
+        }
+    }
     var commits: [GitCommit] = []
     var graphRows: [CommitGraphRow] = []
     var maxLanesOverall: Int = 2
@@ -293,6 +307,7 @@ final class RepositoryWorkspaceModel {
 
     init(repository: SavedRepository, appStore: AppStore) {
         self.repository = repository
+        self.historyLayout = appStore.loadHistoryLayout(for: repository.id)
         self.appStore = appStore
         self.changeListState = appStore.loadChangeListState(for: repository.id)
         if let existing = appStore.statusSummaries[repository.id] {
