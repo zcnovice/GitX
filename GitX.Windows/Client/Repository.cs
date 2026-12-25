@@ -100,6 +100,23 @@ public sealed partial class Repository
         return await Parse<Commit>("history", log, token);
     }
 
+    public async Task<Commit?> LookupCommit(string revision, CancellationToken token = default)
+    {
+        ValidateRevision(revision);
+        try
+        {
+            var log = await Git(["log", "-1", "-z",
+                "--format=%H%x00%h%x00%P%x00%an%x00%at%x00%s%x00%D",
+                "--end-of-options", revision, "--"], token).ConfigureAwait(false);
+            var parsed = await Parse<Commit>("history", log, token).ConfigureAwait(false);
+            return parsed.FirstOrDefault();
+        }
+        catch (IOException)
+        {
+            return null;
+        }
+    }
+
     public async Task<DiffLine[]> Preview(Change change, CancellationToken token)
     {
         List<string> args = ["diff", "--no-color", "--no-ext-diff", "--no-textconv"];

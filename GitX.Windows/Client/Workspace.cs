@@ -5,12 +5,46 @@ namespace GitX.Client;
 
 public sealed partial class Project
 {
+    public const double DefaultHistoryGraphFraction = 0.56;
+    public const double MinHistoryGraphFraction = 0.22;
+    public const double MaxHistoryGraphFraction = 0.82;
+    public const double DefaultHistoryFileListWidth = 380;
+    public const double MinHistoryFileListWidth = 220;
+    public const double MaxHistoryFileListWidth = 520;
+
     public required string Root { get; init; }
     public string Group { get; set; } = "";
     public string Alias { get; set; } = "";
     public bool Pinned { get; set; }
     public string Draft { get; set; } = "";
+    public string HistoryFocus { get; set; } = "both";
+    public double? HistoryGraphFraction { get; set; }
+    public double? HistoryFileListWidth { get; set; }
     public string Name => Alias.Length > 0 ? Alias : Path.GetFileName(Root);
+
+    public string NormalizedHistoryFocus() =>
+        HistoryFocus is "graph" or "both" or "details" ? HistoryFocus : "both";
+
+    public double EffectiveHistoryGraphFraction() =>
+        HistoryGraphFraction is double f && double.IsFinite(f) && f > 0 && f < 1
+            ? Math.Clamp(f, MinHistoryGraphFraction, MaxHistoryGraphFraction)
+            : DefaultHistoryGraphFraction;
+
+    public double EffectiveHistoryFileListWidth() =>
+        HistoryFileListWidth is double w && double.IsFinite(w) && w > 0
+            ? Math.Clamp(w, MinHistoryFileListWidth, MaxHistoryFileListWidth)
+            : DefaultHistoryFileListWidth;
+
+    public void NormalizeHistoryLayout()
+    {
+        HistoryFocus = NormalizedHistoryFocus();
+        HistoryGraphFraction = HistoryGraphFraction is double f && double.IsFinite(f) && f > 0 && f < 1
+            ? Math.Clamp(f, MinHistoryGraphFraction, MaxHistoryGraphFraction)
+            : null;
+        HistoryFileListWidth = HistoryFileListWidth is double w && double.IsFinite(w) && w > 0
+            ? Math.Clamp(w, MinHistoryFileListWidth, MaxHistoryFileListWidth)
+            : null;
+    }
 }
 
 public sealed class WorkspaceState
@@ -132,6 +166,8 @@ public sealed class WorkspaceState
             var p = state.AIProfiles[i];
             state.AIProfiles[i] = p with { ApiKey = SecretStore.Unprotect(p.ApiKey) };
         }
+        foreach (var p in state.Projects)
+            p.NormalizeHistoryLayout();
         return state;
     }
 

@@ -777,6 +777,58 @@ try
         && oneHist.Length == 1
         && fullHist.Any(c => c.Refs is { Length: > 0 } refs && refs.Any(r => r.Contains("main", StringComparison.Ordinal))),
         "history returns ref badges and respects pagination limit");
+    var oldestHist = fullHist[^1];
+    var lookedUpCommit = await repo.LookupCommit(oldestHist.Hash, token);
+    var missingCommit = await repo.LookupCommit("0000000000000000000000000000000000000000", token);
+    Check(lookedUpCommit != null
+        && lookedUpCommit.Hash == oldestHist.Hash
+        && lookedUpCommit.Subject == oldestHist.Subject
+        && missingCommit == null,
+        "lookup commit resolves existing revision and returns null for missing commit");
+    var layoutFile = Path.Combine(root, ".git", "history-layout-workspace.json");
+    var layoutState = new WorkspaceState();
+    var validProj = layoutState.Remember(root);
+    validProj.HistoryFocus = "details";
+    validProj.HistoryGraphFraction = 0.65;
+    validProj.HistoryFileListWidth = 420;
+    layoutState.Save(layoutFile);
+    var reloadedLayout = WorkspaceState.Load(layoutFile);
+    var reloadedProj = reloadedLayout.Remember(root);
+    Check(reloadedProj.HistoryFocus == "details"
+        && reloadedProj.HistoryGraphFraction == 0.65
+        && reloadedProj.HistoryFileListWidth == 420,
+        "workspace state persists valid per-repo history layout");
+    var corruptLayoutJson = $$"""
+        {
+          "Projects": [
+            {
+              "Root": {{System.Text.Json.JsonSerializer.Serialize(root)}},
+              "HistoryFocus": "invalid",
+              "HistoryGraphFraction": 1.5,
+              "HistoryFileListWidth": -20
+            },
+            {
+              "Root": {{System.Text.Json.JsonSerializer.Serialize(Path.Combine(root, "clamp"))}},
+              "HistoryFocus": "graph",
+              "HistoryGraphFraction": 0.05,
+              "HistoryFileListWidth": 900
+            }
+          ]
+        }
+        """;
+    await File.WriteAllTextAsync(layoutFile, corruptLayoutJson);
+    var normalizedLayout = WorkspaceState.Load(layoutFile);
+    var invalidProj = normalizedLayout.Projects[0];
+    var clampedProj = normalizedLayout.Projects[1];
+    Check(invalidProj.HistoryFocus == "both"
+        && invalidProj.HistoryGraphFraction == null
+        && invalidProj.EffectiveHistoryGraphFraction() == Project.DefaultHistoryGraphFraction
+        && invalidProj.HistoryFileListWidth == null
+        && invalidProj.EffectiveHistoryFileListWidth() == Project.DefaultHistoryFileListWidth
+        && clampedProj.HistoryFocus == "graph"
+        && clampedProj.HistoryGraphFraction == Project.MinHistoryGraphFraction
+        && clampedProj.HistoryFileListWidth == Project.MaxHistoryFileListWidth,
+        "workspace state normalizes invalid and out-of-range per-repo history layout values");
     var amendFile = Path.Combine(root, "amend-test.txt");
     await File.WriteAllTextAsync(amendFile, "amend");
     var amendSnap = await repo.Status(token);
