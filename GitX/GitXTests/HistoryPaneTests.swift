@@ -169,6 +169,24 @@ extension HistoryPaneTests {
         model.selectCommit(try #require(model.commits.first))
         #expect(model.historyJump == nil)
         #expect(model.locatedCommitOutsideGraph == nil)
+
+        model.historyLayout.focus = .secondOnly
+        model.toggleSecondCommitForComparison(first)
+        #expect(model.isComparingTwoCommits)
+        #expect(model.historyDetailPlaceholder == nil)
+        model.historySearchQuery = "missing-commit-message"
+        await model.loadHistory(reset: true)
+        #expect(model.historyDetailPlaceholder == .noResults)
+        #expect(!model.isComparingTwoCommits)
+        #expect(model.selectedCommitFilePath == nil)
+        #expect(model.historyLayout.focus == .secondOnly)
+        model.historySearchQuery = ""
+        await model.loadHistory(reset: true)
+        #expect(model.historyDetailPlaceholder == nil)
+        model.selectedCommit = nil
+        #expect(model.historyDetailPlaceholder == .noSelection)
+        model.selectUncommittedInHistory()
+        #expect(model.historyDetailPlaceholder == nil)
     }
 
     @Test func repeatedJumpScrollsToTheSameLazyRow() async throws {

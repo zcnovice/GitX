@@ -221,8 +221,11 @@ struct HistoryView: View {
                 }
                 .glassCard(cornerRadius: 16, padding: 0)
             } second: {
-                // Bottom: Commit Detail & File Diff
-                commitDetailPane
+                if let placeholder = model.historyDetailPlaceholder {
+                    emptyDetailPane(placeholder)
+                } else {
+                    commitDetailPane
+                }
             }
             .padding(.leading, leadingInset)
             .padding(.trailing, 16)
@@ -600,6 +603,33 @@ struct HistoryView: View {
         }
     }
 
+    private func emptyDetailPane(_ placeholder: HistoryDetailPlaceholder) -> some View {
+        VStack(spacing: 12) {
+            switch placeholder {
+            case .loading:
+                ProgressView(lang.t("正在加载提交历史...", "Loading commit history..."))
+            case .noResults:
+                Text(lang.t("当前列表没有提交记录", "No commits in the current list"))
+            case .noSelection:
+                Text(lang.t("请在提交图中选择一条提交", "Select a commit in the graph"))
+            }
+            if model.historyLayout.focus == .secondOnly {
+                Button {
+                    withAnimation(.spring(response: 0.24, dampingFraction: 0.88)) {
+                        model.historyLayout.focus = .both
+                    }
+                } label: {
+                    Label(lang.t("返回分栏", "Show Split View"), systemImage: "rectangle.split.1x2")
+                }
+                .buttonStyle(GlassSecondaryButtonStyle(size: .medium))
+            }
+        }
+        .font(.system(size: 12.5))
+        .foregroundStyle(.secondary)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .glassCard(cornerRadius: 16, padding: 12)
+    }
+
     private var commitDetailPane: some View {
         GlassSplitView(
             axis: .horizontal,
@@ -731,11 +761,6 @@ struct HistoryView: View {
                     } else {
                         commitFileTreePane(for: commit)
                     }
-                } else {
-                    Text(lang.t("选择上方任意提交查看详情", "Select a commit above to inspect details"))
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
             .glassCard(cornerRadius: 16, padding: 12)

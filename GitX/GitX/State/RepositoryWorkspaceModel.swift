@@ -108,6 +108,10 @@ struct FlatFileTreeRow: Identifiable, Hashable, Sendable {
     }
 }
 
+enum HistoryDetailPlaceholder {
+    case loading, noResults, noSelection
+}
+
 struct HistoryJump: Equatable {
     let id = UUID()
     let hash: String
@@ -197,6 +201,12 @@ final class RepositoryWorkspaceModel {
             }
         }
     }
+    var historyDetailPlaceholder: HistoryDetailPlaceholder? {
+        guard !isSelectingUncommittedInHistory, !isComparingTwoCommits, selectedCommit == nil else { return nil }
+        if isLoadingHistory { return .loading }
+        return graphRows.isEmpty ? .noResults : .noSelection
+    }
+
     private(set) var historyJump: HistoryJump?
     private var navigationID: UUID?
 
@@ -2058,25 +2068,33 @@ final class RepositoryWorkspaceModel {
                     } else if let first = commits.first {
                         selectCommit(first)
                     } else {
-                        isSelectingUncommittedInHistory = false
-                        selectedCommit = nil
-                        selectedCommitFiles = []
-                        selectedCommitDiffFiles = []
+                        clearHistorySelection()
                     }
                 } else if !changes.isEmpty && wasSelectingUncommitted {
                     selectUncommittedInHistory()
                 } else if let first = commits.first {
                     selectCommit(first)
                 } else {
-                    isSelectingUncommittedInHistory = false
-                    selectedCommit = nil
-                    selectedCommitFiles = []
-                    selectedCommitDiffFiles = []
+                    clearHistorySelection()
                 }
             }
         } catch {
             appStore?.showToast(L10n.t("加载历史失败：\(error.localizedDescription)", "Failed to load history: \(error.localizedDescription)"), isError: true)
         }
+    }
+
+    private func clearHistorySelection() {
+        historyJump = nil
+        isSelectingUncommittedInHistory = false
+        clearInlineCommitComparisonState()
+        commitSelectTask?.cancel()
+        commitFileDiffTask?.cancel()
+        commitTreeLoadTask?.cancel()
+        treeFilePreviewTask?.cancel()
+        selectedCommit = nil
+        selectedCommitFiles = []
+        selectedCommitFilePath = nil
+        selectedCommitDiffFiles = []
     }
 
     func selectUncommittedInHistory() {
