@@ -322,7 +322,7 @@ GitX/
 
 | Version | Highlights |
 | :--- | :--- |
-| **[Unreleased](CHANGELOG.md#unreleased)** | macOS adds [three History layouts](docs/USER_GUIDE.md#history-layout), per-repository layout preferences, commit navigation that preserves filters and consistent cards across workspace tabs. Both platforms support remote tracking and push destination confirmation. |
+| **[Unreleased](CHANGELOG.md#unreleased)** | macOS adds [three History layouts](docs/USER_GUIDE.md#history-layout), per-repository layout preferences, commit navigation that preserves filters and consistent cards across workspace tabs. Both platforms support remote tracking and push destination confirmation. Windows adds Markdown updater notes, DPAPI key encryption, memory/startup optimizations, commit ref badges & pagination, inline staging/Amend/Commit & Push, dual-pane inspectors & conflict resolver, session persistence, adaptive tabs & Simplified Chinese installer. |
 | **[v0.2.0](CHANGELOG.md#020---2026-12-24)** | Named AI profiles, dynamic `/models` picker with error redaction, auto-detected editors/terminals, clear commit draft & unified glass menus (macOS & Windows) |
 | **[v0.1.6](CHANGELOG.md#016---2026-12-24)** | Windows WinUI 3 UI overhaul aligned with macOS: Bezier commit graph, dual-pane compare, collapsible changelists & context menus, card sheets, checkbox repo import, Settings center & updater fixes |
 | **[v0.1.5](CHANGELOG.md#015---2026-12-23)** | Unified branch/revision compare, `⌘`-click inline compare, pinned compare base, File History (`--follow`), virtualized Git Blame & historical file tree |

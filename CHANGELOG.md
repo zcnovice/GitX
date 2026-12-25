@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Smart Remote Branch Tracking & Unified Branch Creation (macOS & Windows, #14)** — Double-clicking (or clicking "Switch or Track") on a remote branch reuses the unique local tracking branch or jumps to the worktree occupying it; otherwise opens the unified Create Branch sheet (`Current` / `Remote` / `Commit`) with searchable remote branch & recent commit pickers, commit preview, last repo fetch timestamp, manual "Fetch branches" & optional "Fetch latest tip before creating", optional tracking toggle, existing tracking / same-name branch list with one-click "Set upstream" (preserving existing upstreams), real-time branch name & ref-path conflict validation, and input retention on failure for retry. Context menus retain explicit "New Tracking Branch…" and "Checkout Remote (Detached HEAD)".
 - **Safe Push Destination Confirmation (macOS & Windows, #14)** — When pushing (or committing with push-after-commit) on a branch whose local name differs from its upstream name, prompts to choose between pushing to the upstream or creating a new same-name remote branch (without overwriting an existing same-name remote branch), preserving the original tracking relationship; cancelling post-commit push does not undo the local commit.
 - **`latest.json` Update Manifest & Rate-Limit Fallback (macOS & Windows, #9)** — Auto-updater prioritizes the CI-synced `latest.json` manifest (with ETag support on Windows) and gracefully falls back when GitHub API rate limits are hit.
+- **Windows Commit History Ref Badges & Pagination** — Display color-coded `HEAD`, tag, local, and remote branch pills inline before commit subjects (with `GitXBridge` `%D` ref parsing) and add on-demand `+200` pagination.
+- **Windows Inline Staging, Amend & Commit-and-Push** — Added inline per-file stage/unstage checkboxes in Changes, plus `Amend` (with automatic last-commit message prefill and message-only amend support) and `Commit & Push` toggles in the commit composer (integrating mismatched-upstream push destination confirmation and `--force-with-lease` for amended pushes).
+- **Windows Widescreen Dual-Pane Inspectors & Conflict Resolver** — Upgraded File History, Git Blame, Historical File Tree, and Conflict Resolver to widescreen interactive dual-pane dialogs with virtualized `ItemsRepeater` previews and bulk All Ours / All Theirs actions.
+- **Windows Session Persistence, Adaptive Tab Bar & Chinese Installer** — Persist window size, maximized state, open tabs, and active tab across launches; switched the top tab bar to an adaptive layout; bundled a Simplified Chinese Inno Setup language overlay (`ChineseSimplified.isl`) with automatic OS language detection.
 
 ### Changed
 
@@ -22,7 +26,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Glass Card & Split-Pane Polish (macOS, #12)** — Fixed frosted-glass card corner overflow and introduced a floating capsule split-pane drag handle.
 - **Installation Docs (#13)** — Documented Apple Silicon / Intel DMG selection and `lipo -info` architecture verification.
 
+### Performance
+
+- **Windows Memory, Startup & Batch Staging Optimization** — Cached global `GitXPalette` brushes/gradients/fonts; enabled low-memory Workstation GC (`System.GC.ConserveMemory=5`, `RetainVMGarbageCollection=false`); released inactive/collapsed view trees on navigation and dialog close; eliminated duplicate renders; lazy-built context menus and collapsed drawer/changelist sections; virtualized Revision Compare diff lists; parallelized repository quick summaries and multi-repo statistics (skipping hot-file scans on Overview); batched multi-file stage/unstage into chunked Git invocations.
+
+### Security
+
+- **Windows DPAPI AI API Key Storage** — Encrypted locally persisted AI assistant and profile API keys using Win32 DPAPI (`CryptProtectData`, current-user scope) with seamless migration from legacy plaintext `workspace.json`.
+
 ### Fixed
+
+- Added zero-dependency Markdown rich-text rendering with duplicate title stripping to the Windows update dialog, split incomplete-download vs. SHA-256 mismatch error messages, added a Settings **Recheck** button, and cleared in-memory release and `latest.json`/API ETag caches on download failure or manual recheck.
 
 - Hid the gray corner where classic scrollbars meet in macOS code views and added space below the last commit in the graph (#15).
 - Fixed macOS merge commits failing to display changed files and losing status (#8).
