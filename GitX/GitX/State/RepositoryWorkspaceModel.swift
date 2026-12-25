@@ -108,6 +108,11 @@ struct FlatFileTreeRow: Identifiable, Hashable, Sendable {
     }
 }
 
+struct HistoryJump: Equatable {
+    let id = UUID()
+    let hash: String
+}
+
 struct HistoryPaneLayout: Equatable, Codable, Sendable {
     static let maxFileListWidth: CGFloat = 520
     var focus: GlassSplitFocus = .both
@@ -192,6 +197,17 @@ final class RepositoryWorkspaceModel {
             }
         }
     }
+    private(set) var historyJump: HistoryJump?
+    private var navigationID: UUID?
+
+    // A revision reached through Blame may be filtered out or beyond the loaded page.
+    // Keep it separate from the graph so its edges and pagination stay accurate.
+    var locatedCommitOutsideGraph: GitCommit? {
+        guard let historyJump, let selectedCommit, historyJump.hash == selectedCommit.hash,
+              !graphRows.contains(where: { $0.id == historyJump.hash }) else { return nil }
+        return selectedCommit
+    }
+
     var commits: [GitCommit] = []
     var graphRows: [CommitGraphRow] = []
     var maxLanesOverall: Int = 2
@@ -1976,6 +1992,7 @@ final class RepositoryWorkspaceModel {
         isLoadingHistory = true
         defer { isLoadingHistory = false }
 
+        let initialJump = historyJump
         let previousCommitHash = reset ? selectedCommit?.hash : nil
         let wasSelectingUncommitted = reset && isSelectingUncommittedInHistory
 
@@ -2024,7 +2041,9 @@ final class RepositoryWorkspaceModel {
             hasMoreCommits = fetched.count == pageSize
             historyLoadedOnce = true
 
-            if reset {
+            // A jump completed while the log was loading. Do not replace it with the first row.
+            if reset, historyJump == initialJump {
+                if preserveSelection, locatedCommitOutsideGraph != nil { return }
                 if preserveSelection {
                     if wasSelectingUncommitted && !changes.isEmpty {
                         selectUncommittedInHistory()
@@ -2061,6 +2080,7 @@ final class RepositoryWorkspaceModel {
     }
 
     func selectUncommittedInHistory() {
+        historyJump = nil
         isSelectingUncommittedInHistory = true
         selectedCommit = nil
         clearInlineCommitComparisonState()
@@ -2074,6 +2094,7 @@ final class RepositoryWorkspaceModel {
     }
 
     func selectCommit(_ commit: GitCommit) {
+        historyJump = nil
         isSelectingUncommittedInHistory = false
         clearInlineCommitComparisonState()
         let commitChanged = selectedCommit?.hash != commit.hash
@@ -2211,6 +2232,7 @@ final class RepositoryWorkspaceModel {
     }
 
     func toggleSecondCommitForComparison(_ commit: GitCommit) {
+        historyJump = nil
         if let base = comparedCommitBase, let target = comparedCommitTarget {
             if commit.hash == base.hash {
                 clearInlineCommitComparison(selecting: target)
@@ -2559,24 +2581,31 @@ final class RepositoryWorkspaceModel {
     }
 
     func navigateToCommit(hash: String) async {
+        guard !hash.isEmpty else { return }
+        let request = UUID()
+        navigationID = request
         activeFileInspector = nil
         selectedTab = .history
-        if commits.isEmpty {
-            await loadHistory(reset: true)
-        }
-        if let match = commits.first(where: { $0.hash == hash || $0.hash.hasPrefix(hash) }) {
-            selectCommit(match)
-            appStore?.showToast(L10n.t("已定位到提交 \(match.shortHash)", "Jumped to commit \(match.shortHash)"))
-            return
-        }
+        await loadHistoryIfNeeded()
+        guard navigationID == request, !Task.isCancelled else { return }
         do {
-            if let info = try await GitService.commitInfo(at: repository.path, hash: hash) {
-                selectCommit(info)
-                appStore?.showToast(L10n.t("已定位到提交 \(info.shortHash)", "Jumped to commit \(info.shortHash)"))
+            let target: GitCommit?
+            if let match = commits.first(where: { $0.hash.hasPrefix(hash) }) {
+                target = match
             } else {
-                appStore?.showToast(L10n.t("未找到提交 \(hash.prefix(7))", "Commit \(hash.prefix(7)) not found"), isError: true)
+                target = try await GitService.commitInfo(at: repository.path, hash: hash)
             }
+            guard navigationID == request, !Task.isCancelled, selectedTab == .history else { return }
+            guard let target else {
+                appStore?.showToast(L10n.t("未找到提交 \(hash.prefix(7))", "Commit \(hash.prefix(7)) not found"), isError: true)
+                return
+            }
+            selectCommit(target)
+            historyLayout.focus = .both
+            historyJump = HistoryJump(hash: target.hash)
+            appStore?.showToast(L10n.t("已定位到提交 \(target.shortHash)", "Jumped to commit \(target.shortHash)"))
         } catch {
+            guard navigationID == request, !Task.isCancelled else { return }
             appStore?.showToast(error.localizedDescription, isError: true)
         }
     }

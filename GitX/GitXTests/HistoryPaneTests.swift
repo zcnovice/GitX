@@ -128,3 +128,83 @@ private struct DraftEditor: View {
         TextEditor(text: $draft).onAppear { state.draft = $draft }
     }
 }
+
+extension HistoryPaneTests {
+    @Test func jumpsToVisibleAndFilteredCommits() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = AppStore(persistence: RepoStorePersistence(baseDirectory: root.appendingPathComponent("config")))
+        let model = RepositoryWorkspaceModel(repository: SavedRepository(name: "History", path: root.path), appStore: store)
+        _ = try await GitRunner.shared.run(args: ["init", "-b", "main"], in: root.path)
+        for subject in ["first revision", "second revision"] {
+            _ = try await GitRunner.shared.run(args: ["-c", "user.name=Test", "-c", "user.email=test@example.com",
+                                                       "commit", "--allow-empty", "-m", subject], in: root.path)
+        }
+        await model.loadHistoryIfNeeded()
+        let first = try #require(model.commits.last)
+        #expect(first.subject == "first revision")
+        model.selectedTab = .changes
+        model.historyLayout.focus = .firstOnly
+        await model.navigateToCommit(hash: first.shortHash)
+        #expect(model.selectedTab == .history)
+        #expect(model.historyLayout.focus == .both)
+        #expect(model.historyJump?.hash == first.hash)
+        #expect(model.locatedCommitOutsideGraph == nil)
+        let previous = model.historyJump
+        await model.navigateToCommit(hash: first.hash)
+        #expect(previous != model.historyJump)
+
+        model.historySearchQuery = "second"
+        await model.loadHistory(reset: true)
+        model.historyLayout.focus = .secondOnly
+        await model.navigateToCommit(hash: first.hash)
+        #expect(model.historyLayout.focus == .both)
+        #expect(model.locatedCommitOutsideGraph?.hash == first.hash)
+        #expect(model.historySearchQuery == "second")
+        #expect(model.graphRows.count == 1)
+        #expect(model.selectedCommit?.hash == first.hash)
+        await model.loadHistory(reset: true, preserveSelection: true)
+        #expect(model.locatedCommitOutsideGraph?.hash == first.hash)
+        model.selectCommit(try #require(model.commits.first))
+        #expect(model.historyJump == nil)
+        #expect(model.locatedCommitOutsideGraph == nil)
+    }
+
+    @Test func repeatedJumpScrollsToTheSameLazyRow() async throws {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: 300),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        func graph() -> some View {
+            HistoryGraphScrollView(jump: HistoryJump(hash: "100")) {
+                LazyVStack(spacing: 0) {
+                    ForEach((0..<200).map(String.init), id: \.self) { hash in
+                        Text(hash).frame(maxWidth: .infinity).frame(height: 34)
+                    }
+                }
+            }.frame(width: 700, height: 300)
+        }
+        let host = NSHostingView(rootView: graph())
+        window.contentView = host
+        defer { window.contentView = nil }
+        func findScroll(in node: NSView) -> NSScrollView? {
+            if let scroll = node as? NSScrollView { return scroll }
+            for child in node.subviews {
+                if let scroll = findScroll(in: child) { return scroll }
+            }
+            return nil
+        }
+        for attempt in 0..<2 {
+            if attempt > 0 { host.rootView = graph() }
+            host.layoutSubtreeIfNeeded()
+            for _ in 0..<30 {
+                if let scroll = findScroll(in: host), scroll.documentVisibleRect.contains(NSPoint(x: 10, y: 3417)) { break }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            let scroll = try #require(findScroll(in: host))
+            #expect(scroll.documentVisibleRect.contains(NSPoint(x: 10, y: 3417)))
+            scroll.contentView.scroll(to: .zero)
+            scroll.reflectScrolledClipView(scroll.contentView)
+            #expect(scroll.documentVisibleRect.minY < 1)
+        }
+    }
+}

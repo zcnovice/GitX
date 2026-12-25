@@ -154,6 +154,20 @@ struct HistoryView: View {
 
                     GlassHairlineDivider()
 
+                    if let commit = model.locatedCommitOutsideGraph {
+                        HStack(spacing: 6) {
+                            Image(systemName: "scope")
+                            Text(commit.shortHash).monospaced()
+                            Text(commit.subject).lineLimit(1)
+                            Spacer(minLength: 4)
+                            Text(lang.t("不在当前列表中", "Outside current list"))
+                                .foregroundStyle(.secondary)
+                        }
+                        .font(.system(size: 11.5, weight: .medium))
+                        .padding(.horizontal, 12)
+                        .frame(height: rowHeight)
+                        .background(GitXTheme.accentColor(for: model.repository.accentIndex).opacity(0.12))
+                    }
                     if model.isLoadingHistory && model.graphRows.isEmpty {
                         ProgressView(lang.t("正在加载提交历史...", "Loading commit history..."))
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -163,7 +177,7 @@ struct HistoryView: View {
                             .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     } else {
-                        ScrollView {
+                        HistoryGraphScrollView(jump: model.locatedCommitOutsideGraph == nil ? model.historyJump : nil) {
                             LazyVStack(spacing: 0) {
                                 // Virtual top row for uncommitted workspace changes (no tab switch needed)
                                 if !model.changes.isEmpty {
@@ -2168,6 +2182,24 @@ private struct HistoryCommitRowHoverWrapper<Content: View>: View {
                     : (isHovered ? GitXTheme.subtleFill(scheme: scheme).opacity(0.7) : Color.clear)
             )
             .onHover { isHovered = $0 }
+    }
+}
+
+struct HistoryGraphScrollView<Content: View>: View {
+    let jump: HistoryJump?
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView { content() }
+                .task(id: jump?.id) {
+                    guard let jump else { return }
+                    // Wait for the new tab and the LazyVStack's row IDs to be installed.
+                    await Task.yield()
+                    guard !Task.isCancelled else { return }
+                    proxy.scrollTo(jump.hash, anchor: .center)
+                }
+        }
     }
 }
 
