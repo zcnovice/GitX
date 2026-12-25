@@ -220,6 +220,16 @@ public sealed partial class MainWindow : Window
         TabBranchesBtn.Content = T("分支贮藏", "Branches");
         TabStatsBtn.Content = T("仓库统计", "Stats");
         ToggleBranchDrawerBtn.Content = T("分支栏", "Refs");
+        FocusGraphBtn.Content = T("仅提交图", "Graph");
+        FocusSplitBtn.Content = T("分栏", "Split");
+        FocusDetailsBtn.Content = T("仅详情", "Details");
+        BackToSplitBtn.Content = T("返回分栏", "Back to split");
+        ToolTipService.SetToolTip(FocusGraphBtn, T("仅显示提交历史图", "Show commit graph only"));
+        ToolTipService.SetToolTip(FocusSplitBtn, T("上下分栏显示提交图与详情", "Show commit graph and details"));
+        ToolTipService.SetToolTip(FocusDetailsBtn, T("仅显示提交详情与差异", "Show commit details and diff only"));
+        ToolTipService.SetToolTip(HistoryVSplitter, T("拖动调整提交图与详情比例，双击恢复默认", "Drag to resize graph and details, double-click to reset"));
+        ToolTipService.SetToolTip(HistoryHSplitter, T("拖动调整文件列表宽度，双击恢复默认", "Drag to resize file list width, double-click to reset"));
+        ToolTipService.SetToolTip(CompareCommitsBtn, T("与固定基准或工作区对比（也可按住 Ctrl 点击两条提交）", "Compare commits (or Ctrl+Click a second commit)"));
         TabChangelistsBtn.Content = T("变更列表", "Changelists");
         TabStagingBtn.Content = T("暂存区", "Staging");
         ToolTipService.SetToolTip(NewChangelistBtn, T("新建变更列表", "New changelist"));
@@ -299,6 +309,7 @@ public sealed partial class MainWindow : Window
         UpdateNavButtonStyles();
         if (changed) ScheduleMemoryTrim();
         if (!refresh || repo == null) return;
+        if (tab == "history") ApplyHistoryLayout();
         if (tab == "branches") _ = Execute(RenderBranchesView);
         else if (tab == "stats") _ = Execute(() => LoadStatsInto(RepoStatsHost, false));
         else Populate();
@@ -344,6 +355,9 @@ public sealed partial class MainWindow : Window
 
         ToggleBranchDrawerBtn.Background = branchDrawerVisible ? GitXPalette.AccentSoftBrush(dark) : GitXPalette.PillBrush(dark);
         ToggleBranchDrawerBtn.Foreground = branchDrawerVisible ? GitXPalette.AccentBrush(dark) : GitXPalette.TextSecondary(dark);
+        HistoryFocusBar.Visibility = topMode == "workspace" && workspaceTab == "history"
+            ? Visibility.Visible : Visibility.Collapsed;
+        UpdateHistoryFocusStyles();
 
         StyleSeg(CommitTabChangedBtn, !commitTreeMode);
         StyleSeg(CommitTabTreeBtn, commitTreeMode);
@@ -581,6 +595,8 @@ public sealed partial class MainWindow : Window
             SaveDraft();
             pinnedCompareBase = null;
             selectedCommitHash = null;
+            previousSelectedCommitHash = null;
+            jumpedCommit = null;
             AmendCheck.IsChecked = false;
             Message.Text = State.Remember(candidate.Root).Draft;
             Filter.Text = "";
@@ -630,6 +646,7 @@ public sealed partial class MainWindow : Window
         }
         SetTopMode("workspace", refresh: false);
         SetWorkspaceTab(workspaceTab, refresh: false);
+        ApplyHistoryLayout();
         if (switching)
         {
             ActivateTab(candidate.Root);
@@ -687,9 +704,23 @@ public sealed partial class MainWindow : Window
                 ? (maxLane <= 0 ? 14 : Math.Clamp((graphWidth - 24.0) / maxLane, 11.0, 15.0))
                 : 0;
             ColGraphCol.Width = new GridLength(graphWidth);
-            var histRows = commits
+            var matched = commits
                 .Where(c => HistMatches(c.Subject) || HistMatches(c.Author) || HistMatches(c.Hash))
-                .Select(c => new LogItem(c, spacing, graphWidth, dark)).ToArray();
+                .Select(c => new LogItem(c, spacing, graphWidth, dark)).ToList();
+            if (jumpedCommit != null)
+            {
+                if (histQuery.Length == 0 && commits.Any(c => c.Hash == jumpedCommit.Hash))
+                {
+                    jumpedCommit = null;
+                }
+                else if (!matched.Any(r => r.Value.Hash == jumpedCommit.Hash))
+                {
+                    var pinnedCommit = new Commit(jumpedCommit.Hash, jumpedCommit.ShortHash, jumpedCommit.Subject,
+                        jumpedCommit.Author, jumpedCommit.Timestamp, 0, jumpedCommit.Color, [], [], [], jumpedCommit.Refs);
+                    matched.Insert(0, new LogItem(pinnedCommit, 0, graphWidth, dark));
+                }
+            }
+            var histRows = matched.ToArray();
             History.ItemsSource = histRows;
             var selected = histRows.FirstOrDefault(r => r.Value.Hash == lastCommit) ?? histRows.FirstOrDefault();
             History.SelectedItem = selected;
@@ -705,7 +736,12 @@ public sealed partial class MainWindow : Window
     {
         if (!updating && snapshot != null)
         {
-            selectedCommitHash = (History.SelectedItem as LogItem)?.Value.Hash;
+            var nextHash = (History.SelectedItem as LogItem)?.Value.Hash;
+            if (nextHash != selectedCommitHash)
+                previousSelectedCommitHash = selectedCommitHash;
+            selectedCommitHash = nextHash;
+            if (jumpedCommit != null && nextHash != null && nextHash != jumpedCommit.Hash)
+                jumpedCommit = null;
             ShowSelectedCommitDetails();
         }
     }
@@ -731,17 +767,24 @@ public sealed partial class MainWindow : Window
         CommitDiffScroll.ChangeView(0, 0, null, true);
         if (repo == null || commit == null)
         {
-            CommitDetailSubject.Text = T("选择一条提交查看详情", "Select a commit");
+            bool filtered = HistoryFilter.Text.Trim().Length > 0;
+            CommitDetailSubject.Text = filtered
+                ? T("当前筛选无匹配提交", "No matching commits")
+                : T("选择一条提交查看详情", "Select a commit");
             CommitDetailMeta.Text = "";
             CommitDiffTitle.Text = T("差异预览", "Diff");
-            CommitDiffHint.Text = "";
+            CommitDiffHint.Text = filtered
+                ? T("当前筛选条件没有匹配的提交", "No commits match the active filter")
+                : "";
             CommitFilesList.Items.Clear();
+            UpdateBackToSplitVisibility();
             return;
         }
         CommitDetailSubject.Text = commit.Subject;
         var dt = commit.Timestamp is >= -62135596800 and <= 253402300799
             ? DateTimeOffset.FromUnixTimeSeconds(commit.Timestamp).ToLocalTime().ToString("yyyy-MM-dd HH:mm") : "";
         CommitDetailMeta.Text = $"{commit.ShortHash}   {commit.Author}   {dt}";
+        UpdateBackToSplitVisibility();
         await LoadCommitFilesList();
     }
 
@@ -754,6 +797,7 @@ public sealed partial class MainWindow : Window
         using var req = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         commitPreview = req;
         CommitDiffHint.Text = T("正在载入…", "Loading…");
+        UpdateBackToSplitVisibility();
         try
         {
             if (commitTreeMode)
@@ -772,6 +816,7 @@ public sealed partial class MainWindow : Window
                 CommitDiffTitle.Text = $"{commit.ShortHash}  ·  " + T($"完整文件树 ({tree.Length})", $"File tree ({tree.Length})");
                 CommitDiffHint.Text = T("点击文件查看历史源码或与工作区对比", "Select a file to inspect");
                 CommitDiffLines.ItemsSource = null;
+                UpdateBackToSplitVisibility();
             }
             else
             {
@@ -815,11 +860,12 @@ public sealed partial class MainWindow : Window
                     CommitDiffTitle.Text = commit.ShortHash;
                     CommitDiffHint.Text = fullDiff.Length == 0 ? T("没有可预览的差异", "No diff available") : "";
                     CommitDiffLines.ItemsSource = fullDiff.Select(l => new LineItem(l)).ToArray();
+                    UpdateBackToSplitVisibility();
                 }
             }
         }
         catch (OperationCanceledException) when (req.IsCancellationRequested) { }
-        catch (Exception ex) { if (!req.IsCancellationRequested) CommitDiffHint.Text = ex.Message; }
+        catch (Exception ex) { if (!req.IsCancellationRequested) { CommitDiffHint.Text = ex.Message; UpdateBackToSplitVisibility(); } }
         finally { if (commitPreview == req) commitPreview = null; }
     }
 
@@ -833,6 +879,7 @@ public sealed partial class MainWindow : Window
         CommitDiffLines.ItemsSource = null;
         CommitDiffScroll.ChangeView(0, 0, null, true);
         CommitDiffHint.Text = T("正在载入…", "Loading…");
+        UpdateBackToSplitVisibility();
         try
         {
             if (item.Tag is CompareFile cf)
@@ -842,6 +889,7 @@ public sealed partial class MainWindow : Window
                 CommitDiffTitle.Text = cf.OldPath != null ? $"{cf.OldPath} → {cf.Path}" : cf.Path;
                 CommitDiffHint.Text = diff.Length == 0 ? T("没有可预览的差异", "No diff available") : "";
                 CommitDiffLines.ItemsSource = diff.Select(l => new LineItem(l)).ToArray();
+                UpdateBackToSplitVisibility();
             }
             else if (item.Tag is TreeEntry te)
             {
@@ -859,10 +907,11 @@ public sealed partial class MainWindow : Window
                     CommitDiffHint.Text = lines.Length == 0 ? T("空文件", "Empty file") : "";
                     CommitDiffLines.ItemsSource = lines;
                 }
+                UpdateBackToSplitVisibility();
             }
         }
         catch (OperationCanceledException) when (req.IsCancellationRequested) { }
-        catch (Exception ex) { if (!req.IsCancellationRequested) CommitDiffHint.Text = ex.Message; }
+        catch (Exception ex) { if (!req.IsCancellationRequested) { CommitDiffHint.Text = ex.Message; UpdateBackToSplitVisibility(); } }
         finally { if (commitPreview == req) commitPreview = null; }
     }
 
