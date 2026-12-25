@@ -322,7 +322,7 @@ GitX/
 
 | Version | Highlights |
 | :--- | :--- |
-| **[Unreleased](CHANGELOG.md#unreleased)** | macOS adds [three History layouts](docs/USER_GUIDE.md#history-layout), per-repository layout preferences, commit navigation that preserves filters and consistent cards across workspace tabs. Both platforms support remote tracking and push destination confirmation. Windows adds Markdown updater notes, DPAPI key encryption, memory/startup optimizations, commit ref badges & pagination, inline staging/Amend/Commit & Push, dual-pane inspectors & conflict resolver, session persistence, adaptive tabs & Simplified Chinese installer. |
+| **[v0.2.1](CHANGELOG.md#021---2026-12-25)** | Both platforms add [three History layouts](docs/USER_GUIDE.md#history-layout), per-repository layout persistence, jump-to-commit preserving filters, smart remote branch tracking & unified New Branch sheet, safe push destination confirmation, and `latest.json` update manifest. macOS aligns workspace cards and scrollbar/graph polish. Windows adds macOS-aligned frosted-glass shadows, soft rims & ambient canvas glow, titlebar drag/maximize fix, Markdown updater notes, DPAPI key encryption, memory/startup optimizations, commit ref badges & pagination, inline staging/Amend/Commit & Push, dual-pane inspectors & conflict resolver, session persistence & Simplified Chinese installer. |
 | **[v0.2.0](CHANGELOG.md#020---2026-12-24)** | Named AI profiles, dynamic `/models` picker with error redaction, auto-detected editors/terminals, clear commit draft & unified glass menus (macOS & Windows) |
 | **[v0.1.6](CHANGELOG.md#016---2026-12-24)** | Windows WinUI 3 UI overhaul aligned with macOS: Bezier commit graph, dual-pane compare, collapsible changelists & context menus, card sheets, checkbox repo import, Settings center & updater fixes |
 | **[v0.1.5](CHANGELOG.md#015---2026-12-23)** | Unified branch/revision compare, `⌘`-click inline compare, pinned compare base, File History (`--follow`), virtualized Git Blame & historical file tree |
@@ -333,7 +333,7 @@ GitX/
 | **[v0.1.0](CHANGELOG.md#010---2026-12-22)** | Initial release: frosted-glass native architecture, multi-tab/multi-window, commit graph, virtualized diff, heatmap analytics & AI commit assistant |
 
 - [Windows Client Guide (GitX.Windows/README.md)](GitX.Windows/README.md) — features, build steps, and unified release workflow for Windows x64 (WinUI 3 + Swift bridge).
-- [User Guide (Chinese, `docs/USER_GUIDE.md`)](docs/USER_GUIDE.md) — complete visual handbook covering every feature, version introduced (`v0.1.0`–`v0.2.0+` & latest main features), and keyboard shortcuts.
+- [User Guide (Chinese, `docs/USER_GUIDE.md`)](docs/USER_GUIDE.md) — complete visual handbook covering every feature, version introduced (`v0.1.0`–`v0.2.1`), and keyboard shortcuts.
 - [Changelog](CHANGELOG.md) — full version history and release notes.
 - [Contributing Guide](CONTRIBUTING.md) — build setup, coding guidelines, and pull request checklist.
 

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-25
+
 ### Added
 
 - **History pane focus (macOS & Windows, #16)** — Switch between graph, split and details views without losing the current scroll position or a pending conflict edit. GitX remembers the layout (and split divider positions on Windows) per repository and opens both panes when you jump to a commit from another view.
@@ -22,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Workspace cards (macOS, #16)** — Aligned spacing and corners in Changes, History, Branches and Stats. File filters and history search now sit inside their respective cards. History controls switch to a compact layout in narrow windows.
 - **History navigation (macOS, #16)** — Double-click a commit to open both panes or Command-click a second commit to compare. A jump to a commit outside the loaded results now shows a separate row without clearing filters. Empty details offer a way back to split view.
+- **Windows Frosted-Glass Elevation & Ambient Canvas Polish** — Added native WinUI 3 `ThemeShadow` elevation shadows across floating workspace, dashboard, branches, and statistics cards; replaced harsh card borders with whisper-soft glass rims (`GitXCardBorderBrush`) and `16px` rounded corners; added macOS-inspired ambient radial canvas glows and sidebar gradient; upgraded Commit Details Changed/File Tree toggle to a full-width segmented pill with changed-file count.
 - **Overview & Statistics Scroll Performance (macOS, #11)** — Unified repository filter rules with single-pass stats calculation, lighter shadows on overview/stats cards, lightweight scroll-time bottom toolbar transitioning to frosted glass on settle, and restored hover actions / heatmap pointer tracking after scrolling settles.
 - **Glass Card & Split-Pane Polish (macOS, #12)** — Fixed frosted-glass card corner overflow and introduced a floating capsule split-pane drag handle.
 - **Installation Docs (#13)** — Documented Apple Silicon / Intel DMG selection and `lipo -info` architecture verification.
@@ -37,6 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Added zero-dependency Markdown rich-text rendering with duplicate title stripping to the Windows update dialog, split incomplete-download vs. SHA-256 mismatch error messages, added a Settings **Recheck** button, and cleared in-memory release and `latest.json`/API ETag caches on download failure or manual recheck.
+- Fixed Windows custom titlebar empty space being consumed by the tab `ScrollViewer`, restoring native window dragging, Aero Snap, and double-click maximize/restore while keeping adaptive horizontal tab scrolling; fixed bottom status bar clipping.
 
 - Hid the gray corner where classic scrollbars meet in macOS code views and added space below the last commit in the graph (#15).
 - Fixed macOS merge commits failing to display changed files and losing status (#8).

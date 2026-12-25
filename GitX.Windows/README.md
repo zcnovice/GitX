@@ -1,10 +1,10 @@
 # GitX for Windows
 
-基于 WinUI 3 与 Swift 桥接（复用 macOS 版 `DiffParser` 与 `CommitGraphLayout`）构建的 Windows x64 客户端，目标系统为 Windows 10 1809（内部版本 17763）及以上和 Windows 11。应用支持简体中文与英文（跟随系统或手动切换）、浅色 / 深色 / 系统主题；Windows 11 支持 Mica 时自动启用，其他环境使用系统主题背景。
+基于 WinUI 3 与 Swift 桥接（复用 macOS 版 `DiffParser` 与 `CommitGraphLayout`）构建的 Windows x64 客户端，目标系统为 Windows 10 1809（内部版本 17763）及以上和 Windows 11。应用支持简体中文与英文（跟随系统或手动切换）、浅色 / 深色 / 系统主题，采用对齐 macOS 的悬浮毛玻璃卡片设计（`ThemeShadow` 立体阴影、柔和玻璃边框、`16px` 圆角与动态径向环境光画布）；Windows 11 支持 Mica 时自动启用，其他环境使用系统主题背景。
 
 ## 已实现功能
 
-- **多仓库工作区**：多标签页、固定标签、独立窗口（`Ctrl+N`）、快速切换（`Ctrl+K` / `Ctrl+Tab`）、记住窗口尺寸/最大化状态与上次打开的标签页会话、顶部标签栏宽度自适应、目录扫描、分组与别名、Sourcetree XML 书签导入、基于 `FileSystemWatcher` 的实时自动刷新，以及自动识别本机编辑器与终端（VS Code、Cursor、Windsurf、Trae、Antigravity、VSCodium、Zed、Sublime Text、JetBrains IDEs、Windows Terminal、PowerShell 7、Windows PowerShell、Git Bash、CMD）一键打开仓库或工作树。
+- **多仓库工作区**：多标签页、固定标签、独立窗口（`Ctrl+N`）、快速切换（`Ctrl+K` / `Ctrl+Tab`）、记住窗口尺寸/最大化状态与上次打开的标签页会话、顶部标签栏自适应滚动并完整保留原生标题栏空白拖拽与双击最大化/还原、目录扫描、分组与别名、Sourcetree XML 书签导入、基于 `FileSystemWatcher` 的实时自动刷新，以及自动识别本机编辑器与终端（VS Code、Cursor、Windsurf、Trae、Antigravity、VSCodium、Zed、Sublime Text、JetBrains IDEs、Windows Terminal、PowerShell 7、Windows PowerShell、Git Bash、CMD）一键打开仓库或工作树。
 - **变更与暂存**：分列显示同一路径的暂存与未暂存状态，提供每行内联一键暂存/取消暂存勾选框与单次 Git 批处理批量暂存，支持筛选、预览、按文件及代码块（Hunk）级暂存/取消暂存/丢弃、重命名与冲突识别、超大文本截断预览（普通文本差异最多解析 6000 行，超过 200 万字符停止加载），以及提交区 `Amend`（自动回填上次提交说明，支持纯修改说明）、`提交后推送`（结合异名上游安全确认与 Amend `--force-with-lease`）和一键清空当前提交说明并保留其他变更列表草稿。
 - **变更列表与补丁**：支持 IDEA 风格变更分组、不提交保护路径（Protected）、按组独占提交与草稿记忆、回滚文件到暂存区、复制单文件补丁及导出分组 `.patch` 文件。
 - **克隆、远程同步与历史操作**：新建/克隆仓库、Fetch & Prune、Fetch All、Pull（可选 Rebase）、Push（可选推送全部标签 / Force-with-lease）、添加远程、分支/标签/贮藏管理，以及 Cherry-pick、Revert、Soft/Mixed/Hard Reset。
