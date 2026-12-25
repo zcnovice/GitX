@@ -652,6 +652,12 @@ try
         && reloadedSecretState.Assistant.Prompt == "custom"
         && persistedEncryptedOk,
         "workspace state migrates legacy plaintext keys and preserves profiles across save/load");
+    var fullHist = await repo.History(token);
+    var oneHist = await repo.History(token, limit: 1);
+    Check(fullHist.Length > 1
+        && oneHist.Length == 1
+        && fullHist.Any(c => c.Refs is { Length: > 0 } refs && refs.Any(r => r.Contains("main", StringComparison.Ordinal))),
+        "history returns ref badges and respects pagination limit");
     using var cancelled = new CancellationTokenSource();
     cancelled.Cancel();
     try { await repo.History(cancelled.Token); throw new Exception("Expected cancellation"); }

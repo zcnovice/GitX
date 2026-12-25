@@ -152,4 +152,72 @@ public sealed partial class MainWindow
             canvas.Children.Add(dot);
         }
     }
+
+    private void RefsChanged(FrameworkElement sender, DataContextChangedEventArgs args)
+    {
+        var panel = (StackPanel)sender;
+        panel.Children.Clear();
+        if (args.NewValue is not LogItem item || item.Value.Refs is not { Length: > 0 } rawRefs) return;
+
+        var dark = item.Dark;
+        static int Priority(string r) =>
+            r.StartsWith("HEAD ->", StringComparison.Ordinal) || r == "HEAD" ? 0
+            : r.StartsWith("tag: ", StringComparison.Ordinal) ? 1
+            : !r.Contains('/') ? 2
+            : 3;
+
+        var ordered = rawRefs
+            .Select(r => r.Trim())
+            .Where(r => r.Length > 0 && !r.EndsWith("/HEAD", StringComparison.Ordinal))
+            .OrderBy(Priority)
+            .ThenBy(r => r, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        if (ordered.Length == 0) return;
+
+        const int maxBadges = 3;
+        foreach (var r in ordered.Take(maxBadges))
+        {
+            Color fg, bg;
+            string label = r;
+            if (r.StartsWith("HEAD -> ", StringComparison.Ordinal))
+            {
+                label = r["HEAD -> ".Length..];
+                fg = GitXPalette.ChangeColor('A', dark);
+                bg = GitXPalette.ChangeSoftBrush('A', dark).Color;
+            }
+            else if (r == "HEAD")
+            {
+                fg = GitXPalette.ChangeColor('A', dark);
+                bg = GitXPalette.ChangeSoftBrush('A', dark).Color;
+            }
+            else if (r.StartsWith("tag: ", StringComparison.Ordinal))
+            {
+                label = r["tag: ".Length..];
+                fg = dark ? Color.FromArgb(255, 0xFB, 0xBF, 0x24) : Color.FromArgb(255, 0xB4, 0x53, 0x09);
+                bg = Color.FromArgb(dark ? (byte)46 : (byte)28, 0xF5, 0x9E, 0x0B);
+            }
+            else if (!r.Contains('/'))
+            {
+                fg = GitXPalette.AccentBrush(dark).Color;
+                bg = GitXPalette.AccentSoftBrush(dark).Color;
+            }
+            else
+            {
+                fg = GitXPalette.TextSecondary(dark).Color;
+                bg = GitXPalette.PillBrush(dark).Color;
+            }
+            var badge = GitXPalette.CreatePillBadge(label, fg, bg, 10);
+            badge.Padding = new Thickness(6, 1, 6, 1);
+            badge.CornerRadius = new CornerRadius(6);
+            panel.Children.Add(badge);
+        }
+        if (ordered.Length > maxBadges)
+        {
+            var extra = GitXPalette.CreatePillBadge($"+{ordered.Length - maxBadges}",
+                GitXPalette.TextSecondary(dark).Color, GitXPalette.PillBrush(dark).Color, 9.5);
+            extra.Padding = new Thickness(5, 1, 5, 1);
+            extra.CornerRadius = new CornerRadius(6);
+            panel.Children.Add(extra);
+        }
+    }
 }

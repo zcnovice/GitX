@@ -325,6 +325,7 @@
                                                 <Button x:Name="CompareCommitsBtn" Click="CompareCommitsClicked" CornerRadius="8" Padding="10,5" FontSize="12" Background="{ThemeResource GitXPillBrush}" BorderThickness="0"/>
                                                 <Button x:Name="OpenTreeBtn" Click="OpenTreeClicked" CornerRadius="8" Padding="10,5" FontSize="12" Background="{ThemeResource GitXPillBrush}" BorderThickness="0"/>
                                                 <Button x:Name="CommitActionsBtn" CornerRadius="8" Padding="10,5" FontSize="12" Background="{ThemeResource GitXPillBrush}" BorderThickness="0"/>
+                                                <Button x:Name="LoadMoreHistoryBtn" Click="LoadMoreHistoryClicked" Visibility="Collapsed" CornerRadius="8" Padding="10,5" FontSize="12" Background="{ThemeResource GitXAccentSoftBrush}" Foreground="{ThemeResource GitXAccentBrush}" BorderThickness="0"/>
                                             </StackPanel>
                                             <TextBox x:Name="HistoryFilter" Grid.Column="2" TextChanged="HistoryFilterChanged" CornerRadius="8" FontSize="12" BorderThickness="1"/>
                                         </Grid>
@@ -364,7 +365,14 @@
                                                             <ColumnDefinition Width="92"/>
                                                         </Grid.ColumnDefinitions>
                                                         <Canvas DataContextChanged="GraphChanged" Height="36" Width="{Binding GraphWidth}"/>
-                                                        <TextBlock Grid.Column="1" Text="{Binding Subject}" FontSize="12.5" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                                        <Grid Grid.Column="1" ColumnSpacing="6" VerticalAlignment="Center">
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="Auto"/>
+                                                                <ColumnDefinition Width="*"/>
+                                                            </Grid.ColumnDefinitions>
+                                                            <StackPanel DataContextChanged="RefsChanged" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center"/>
+                                                            <TextBlock Grid.Column="1" Text="{Binding Subject}" FontSize="12.5" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                                        </Grid>
                                                         <TextBlock Grid.Column="2" Text="{Binding ShortHash}" FontFamily="Consolas" FontSize="11.5" Foreground="{ThemeResource GitXTextSecondaryBrush}" VerticalAlignment="Center"/>
                                                         <TextBlock Grid.Column="3" Text="{Binding Author}" FontSize="12" Foreground="{ThemeResource GitXTextSecondaryBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
                                                         <TextBlock Grid.Column="4" Text="{Binding RelativeTime}" FontSize="11.5" Foreground="{ThemeResource GitXTextSecondaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center"/>

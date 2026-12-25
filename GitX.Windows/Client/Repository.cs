@@ -4,7 +4,7 @@ namespace GitX.Client;
 
 public record Edge(int From, int To, int Color);
 public record Commit(string Hash, string ShortHash, string Subject, string Author, long Timestamp,
-    int Lane, int Color, Edge[] Incoming, Edge[] Outgoing, Edge[] Through);
+    int Lane, int Color, Edge[] Incoming, Edge[] Outgoing, Edge[] Through, string[]? Refs = null);
 public record DiffLine(string Kind, string Text, int? Old, int? New);
 public record Change(string Path, string? Original, char Code, bool Staged, string? IndexEntry = null)
 {
@@ -92,10 +92,11 @@ public sealed partial class Repository
     public async Task<Snapshot> Status(CancellationToken token) =>
         Snapshot.Parse(await Git(["--no-optional-locks", "status", "--porcelain=v2", "--branch", "-z", "-uall"], token).ConfigureAwait(false));
 
-    public async Task<Commit[]> History(CancellationToken token)
+    public async Task<Commit[]> History(CancellationToken token, int limit = 200)
     {
-        var log = await Git(["log", "--all", "--topo-order", "-n", "200", "-z",
-            "--format=%H%x00%h%x00%P%x00%an%x00%at%x00%s"], token);
+        var count = Math.Clamp(limit, 1, 5000).ToString();
+        var log = await Git(["log", "--all", "--topo-order", "-n", count, "-z",
+            "--format=%H%x00%h%x00%P%x00%an%x00%at%x00%s%x00%D"], token);
         return await Parse<Commit>("history", log, token);
     }
 

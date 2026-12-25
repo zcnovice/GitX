@@ -59,6 +59,7 @@ struct HistoryRow: Encodable {
     let incoming: [Edge]
     let outgoing: [Edge]
     let through: [Edge]
+    let refs: [String]
 }
 
 enum BridgeError: Error { case invalidRequest, malformedHistory }
@@ -66,12 +67,18 @@ enum BridgeError: Error { case invalidRequest, malformedHistory }
 func history(_ raw: String) throws -> [HistoryRow] {
     guard !raw.isEmpty else { return [] }
     var fields = raw.components(separatedBy: "\0")
-    guard fields.removeLast().isEmpty, fields.count.isMultiple(of: 6) else {
+    guard fields.removeLast().isEmpty, fields.count.isMultiple(of: 7) else {
         throw BridgeError.malformedHistory
     }
-    let commits = try stride(from: 0, to: fields.count, by: 6).map { i in
+    var refsByHash: [String: [String]] = [:]
+    let commits = try stride(from: 0, to: fields.count, by: 7).map { i in
         guard let time = TimeInterval(fields[i + 4]), time.isFinite,
               abs(time) < 1e15 else { throw BridgeError.malformedHistory }
+        let refs = fields[i + 6]
+            .split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        if !refs.isEmpty { refsByHash[fields[i]] = refs }
         return GitCommit(
             hash: fields[i], shortHash: fields[i + 1],
             parents: fields[i + 2].split(separator: " ").map(String.init),
@@ -87,7 +94,8 @@ func history(_ raw: String) throws -> [HistoryRow] {
                    lane: row.lane, color: row.colorIndex,
                    incoming: row.incomingEdges.map(Edge.init),
                    outgoing: row.outgoingEdges.map(Edge.init),
-                   through: row.passThroughEdges.map(Edge.init))
+                   through: row.passThroughEdges.map(Edge.init),
+                   refs: refsByHash[row.commit.hash] ?? [])
     }
 }
 

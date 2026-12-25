@@ -32,6 +32,7 @@ public sealed partial class MainWindow : Window
     private string branchSubTab = "local"; // "local" | "stash" | "tag" | "worktree" | "remote"
     private Change? selectedChange;
     private string? selectedCommitHash;
+    private int historyLimit = 200;
     private readonly DispatcherTimer memoryTrimTimer = new() { Interval = TimeSpan.FromMilliseconds(1500) };
     private long lastMemoryTrimTick;
     private bool showingHistory => topMode == "workspace" && workspaceTab == "history";
@@ -176,6 +177,7 @@ public sealed partial class MainWindow : Window
         CompareCommitsBtn.Content = T("对比", "Compare");
         OpenTreeBtn.Content = T("文件树", "File tree");
         CommitActionsBtn.Content = T("提交操作 ▾", "Actions ▾");
+        LoadMoreHistoryBtn.Content = T("加载更多 (+200)", "Load more (+200)");
         ColGraph.Text = T("图表", "Graph");
         ColDesc.Text = T("描述与分支", "Description");
         ColHash.Text = T("提交", "Commit");
@@ -459,6 +461,19 @@ public sealed partial class MainWindow : Window
         await Execute(() => OpenHistoricalTree(rev));
     }
 
+    private async void LoadMoreHistoryClicked(object sender, RoutedEventArgs args)
+    {
+        if (repo == null) return;
+        await Execute(async () =>
+        {
+            historyLimit += 200;
+            commits = await repo.History(lifetime.Token, historyLimit);
+            TabHistoryBtn.Content = T($"提交历史 ({commits.Length})", $"History ({commits.Length})");
+            LoadMoreHistoryBtn.Visibility = commits.Length >= historyLimit ? Visibility.Visible : Visibility.Collapsed;
+            Populate();
+        });
+    }
+
     private void SetControlsEnabled(bool enabled)
     {
         Tabs.IsHitTestVisible = enabled;
@@ -491,11 +506,12 @@ public sealed partial class MainWindow : Window
     private async Task Load(Repository candidate)
     {
         var token = lifetime.Token;
+        bool switching = repo?.Root != candidate.Root;
+        if (switching) historyLimit = 200;
         var status = await candidate.Status(token);
-        var log = await candidate.History(token);
+        var log = await candidate.History(token, historyLimit);
         operation = await candidate.Operation(token);
         token.ThrowIfCancellationRequested();
-        bool switching = repo?.Root != candidate.Root;
         if (switching)
         {
             SaveDraft();
@@ -523,6 +539,7 @@ public sealed partial class MainWindow : Window
             log.FirstOrDefault()?.Timestamp ?? 0);
         TabChangesBtn.Content = T($"文件状态 ({total})", $"Changes ({total})");
         TabHistoryBtn.Content = T($"提交历史 ({log.Length})", $"History ({log.Length})");
+        LoadMoreHistoryBtn.Visibility = log.Length >= historyLimit ? Visibility.Visible : Visibility.Collapsed;
         var dark = IsDark;
         if (operation != null || status.Changes.Any(c => c.Conflict))
         {
