@@ -613,6 +613,45 @@ try
     var unsafeSpans = ReleaseNotes.ParseInline("[bad](javascript:alert(1)) **unclosed `code");
     Check(unsafeSpans.All(s => s.LinkUrl == null) && unsafeSpans.Any(s => s.Text.Contains("**unclosed")),
         "release notes parser blocks unsafe link schemes and preserves unclosed markers");
+    var dpapiRoundTripOk = OperatingSystem.IsWindows()
+        ? SecretStore.Protect("sk-test-secret-123") is var enc
+            && enc.StartsWith(SecretStore.Prefix, StringComparison.Ordinal)
+            && !enc.Contains("sk-test-secret-123", StringComparison.Ordinal)
+            && SecretStore.Unprotect(enc) == "sk-test-secret-123"
+        : SecretStore.Protect("sk-test-secret-123") == "sk-test-secret-123";
+    Check(SecretStore.Protect("") == ""
+        && SecretStore.Unprotect("") == ""
+        && SecretStore.Unprotect("legacy-plain-key") == "legacy-plain-key"
+        && SecretStore.Unprotect("dpapi:!!!") == ""
+        && dpapiRoundTripOk,
+        "secret store handles legacy plaintext, corrupt payloads, and DPAPI protection on Windows");
+    var secretFile = Path.Combine(root, ".git", "secret-workspace.json");
+    var legacyJson = """
+        {
+          "Assistant": { "Endpoint": "https://api.example.com/v1", "Model": "gpt-4o", "ApiKey": "sk-legacy-123", "Prompt": "custom" },
+          "AIProfiles": [{ "Name": "api.example.com", "Endpoint": "https://api.example.com/v1", "Model": "gpt-4o", "ApiKey": "sk-profile-456" }]
+        }
+        """;
+    await File.WriteAllTextAsync(secretFile, legacyJson);
+    var loadedSecretState = WorkspaceState.Load(secretFile);
+    bool legacyLoaded = loadedSecretState.Assistant.ApiKey == "sk-legacy-123"
+        && loadedSecretState.AIProfiles.Count == 1
+        && loadedSecretState.AIProfiles[0].ApiKey == "sk-profile-456";
+    loadedSecretState.Save(secretFile);
+    var rawSavedJson = await File.ReadAllTextAsync(secretFile);
+    var reloadedSecretState = WorkspaceState.Load(secretFile);
+    bool persistedEncryptedOk = !OperatingSystem.IsWindows()
+        || (!rawSavedJson.Contains("sk-legacy-123", StringComparison.Ordinal)
+            && !rawSavedJson.Contains("sk-profile-456", StringComparison.Ordinal)
+            && rawSavedJson.Contains("dpapi:", StringComparison.Ordinal));
+    Check(legacyLoaded
+        && loadedSecretState.Assistant.ApiKey == "sk-legacy-123"
+        && loadedSecretState.AIProfiles[0].ApiKey == "sk-profile-456"
+        && reloadedSecretState.Assistant.ApiKey == "sk-legacy-123"
+        && reloadedSecretState.AIProfiles[0].ApiKey == "sk-profile-456"
+        && reloadedSecretState.Assistant.Prompt == "custom"
+        && persistedEncryptedOk,
+        "workspace state migrates legacy plaintext keys and preserves profiles across save/load");
     using var cancelled = new CancellationTokenSource();
     cancelled.Cancel();
     try { await repo.History(cancelled.Token); throw new Exception("Expected cancellation"); }

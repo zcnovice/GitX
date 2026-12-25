@@ -120,16 +120,42 @@ public sealed class WorkspaceState
     public static WorkspaceState Load(string file)
     {
         if (!File.Exists(file)) return new();
-        return JsonSerializer.Deserialize<WorkspaceState>(File.ReadAllBytes(file)) ?? new();
+        var state = JsonSerializer.Deserialize<WorkspaceState>(File.ReadAllBytes(file)) ?? new();
+        state.Assistant.ApiKey = SecretStore.Unprotect(state.Assistant.ApiKey);
+        for (int i = 0; i < state.AIProfiles.Count; i++)
+        {
+            var p = state.AIProfiles[i];
+            state.AIProfiles[i] = p with { ApiKey = SecretStore.Unprotect(p.ApiKey) };
+        }
+        return state;
     }
 
     public void Save(string file)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        var persisted = new WorkspaceState
+        {
+            Projects = Projects,
+            Groups = Groups,
+            CollapsedGroups = CollapsedGroups,
+            Assistant = new Assistant
+            {
+                Endpoint = Assistant.Endpoint,
+                Model = Assistant.Model,
+                ApiKey = SecretStore.Protect(Assistant.ApiKey),
+                Prompt = Assistant.Prompt
+            },
+            AIProfiles = AIProfiles.Select(p => p with { ApiKey = SecretStore.Protect(p.ApiKey) }).ToList(),
+            CheckUpdates = CheckUpdates,
+            AutoRefresh = AutoRefresh,
+            SkippedVersion = SkippedVersion,
+            Theme = Theme,
+            Language = Language
+        };
         var tmp = file + "." + Guid.NewGuid() + ".tmp";
         try
         {
-            File.WriteAllBytes(tmp, JsonSerializer.SerializeToUtf8Bytes(this));
+            File.WriteAllBytes(tmp, JsonSerializer.SerializeToUtf8Bytes(persisted));
             File.Move(tmp, file, true);
         }
         finally { File.Delete(tmp); }
