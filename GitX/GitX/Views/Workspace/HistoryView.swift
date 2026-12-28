@@ -990,7 +990,7 @@ struct HistoryView: View {
                         ForEach(model.changeListSections) { section in
                             inlineChangeListSection(section)
                         }
-                        if !model.allUnversionedFiles.isEmpty || hoveredInlineDropUnversioned {
+                        if !model.unversionedFiles.isEmpty || hoveredInlineDropUnversioned {
                             inlineUnversionedSection
                         }
                     } else if model.useTreeView {
@@ -1000,7 +1000,7 @@ struct HistoryView: View {
                                 .foregroundStyle(Color(hex: 0x10B981))
                                 .padding(.horizontal, 6)
                                 .padding(.top, 2)
-                            ForEach(model.allStagedTreeRows) { row in
+                            ForEach(model.stagedTreeRows) { row in
                                 if row.isDirectory {
                                     inlineTreeDirectoryRow(
                                         row,
@@ -1020,7 +1020,7 @@ struct HistoryView: View {
                                 .foregroundStyle(Color(hex: 0xF06A4E))
                                 .padding(.horizontal, 6)
                                 .padding(.top, model.stagedFiles.isEmpty ? 2 : 6)
-                            ForEach(model.allUnstagedTreeRows) { row in
+                            ForEach(model.unstagedTreeRows) { row in
                                 if row.isDirectory {
                                     inlineTreeDirectoryRow(
                                         row,
@@ -1046,6 +1046,8 @@ struct HistoryView: View {
             }
 
             Divider()
+
+            FilteredCommitNotice(model: model, showFilter: true)
 
             // Quick single-line commit bar right inside History
             HStack(spacing: 7) {
@@ -1212,8 +1214,11 @@ struct HistoryView: View {
             .padding(.vertical, 3.5)
 
             if !list.isCollapsed {
-                if section.allActiveFiles.isEmpty {
+                if section.files.isEmpty {
                     let emptyText: String = {
+                        if !section.allActiveFiles.isEmpty {
+                            return lang.t("无匹配筛选条件的文件", "No files match filter")
+                        }
                         if list.isExcludedFromCommit && section.rememberedCleanCount > 0 {
                             return lang.t(
                                 "当前无改动，已记住 \(section.rememberedCleanCount) 个保护路径",
@@ -1228,7 +1233,7 @@ struct HistoryView: View {
                         .padding(.leading, 24)
                         .padding(.vertical, 3)
                 } else if model.useTreeView {
-                    ForEach(section.allTreeRows) { row in
+                    ForEach(section.treeRows) { row in
                         if row.isDirectory {
                             inlineTreeDirectoryRow(
                                 row,
@@ -1248,7 +1253,7 @@ struct HistoryView: View {
                         }
                     }
                 } else {
-                    ForEach(section.allActiveFiles) { file in
+                    ForEach(section.files) { file in
                         inlineChangeListFileRow(file, in: list, accent: accent)
                     }
                 }
@@ -1460,7 +1465,7 @@ struct HistoryView: View {
                         .padding(.leading, 24)
                         .padding(.vertical, 3)
                 } else if model.useTreeView {
-                    ForEach(model.allUnversionedTreeRows) { row in
+                    ForEach(model.unversionedTreeRows) { row in
                         if row.isDirectory {
                             inlineTreeDirectoryRow(
                                 row,
@@ -1479,7 +1484,7 @@ struct HistoryView: View {
                         }
                     }
                 } else {
-                    ForEach(model.allUnversionedFiles) { file in
+                    ForEach(model.unversionedFiles) { file in
                         inlineUnversionedFileRow(file, accent: accent)
                     }
                 }

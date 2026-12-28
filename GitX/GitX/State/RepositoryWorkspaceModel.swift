@@ -155,8 +155,6 @@ final class RepositoryWorkspaceModel {
     private(set) var unstagedFiles: [GitFileChange] = []
     private(set) var stagedTreeRows: [FlatFileTreeRow] = []
     private(set) var unstagedTreeRows: [FlatFileTreeRow] = []
-    private(set) var allStagedTreeRows: [FlatFileTreeRow] = []
-    private(set) var allUnstagedTreeRows: [FlatFileTreeRow] = []
     private(set) var hasStagedChanges: Bool = false
 
     // Changelists (file-level IDEA-style grouping)
@@ -165,7 +163,6 @@ final class RepositoryWorkspaceModel {
     private(set) var allUnversionedFiles: [GitFileChange] = []
     private(set) var unversionedFiles: [GitFileChange] = []
     private(set) var unversionedTreeRows: [FlatFileTreeRow] = []
-    private(set) var allUnversionedTreeRows: [FlatFileTreeRow] = []
     var isUnversionedCollapsed: Bool = false
     var selectedCommitPaths: Set<String> = []
     private var manuallyUncheckedPaths: Set<String> = []
@@ -270,6 +267,7 @@ final class RepositoryWorkspaceModel {
     var isLoadingStats: Bool = false
 
     // Sheets
+    var pendingFilteredCommit: FilteredCommitReview?
     var pendingPush: BranchPush?
     var showCreateBranchSheet: Bool = false
     private(set) var branchCreationSource: BranchCreationSource = .current
@@ -557,8 +555,28 @@ final class RepositoryWorkspaceModel {
         )
     }
 
+    var fileFilterQuery: String {
+        fileFilterText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    // Use the full commit scope before filtering. Collapsing a folder does not hide a match.
+    var filteredCommitReview: FilteredCommitReview? {
+        let query = fileFilterQuery
+        guard !query.isEmpty else { return nil }
+        let files = changesViewMode == .changelists
+            ? selectedFilesForChangeListCommit
+            : changes.filter { $0.isStaged && !$0.isConflicted }
+        let hidden = files.compactMap { $0.path.lowercased().contains(query) ? nil : $0.path }
+        guard !hidden.isEmpty else { return nil }
+        return FilteredCommitReview(
+            files: files, hiddenPaths: hidden, mode: changesViewMode,
+            branch: statusSummary.currentBranch, head: statusSummary.lastCommitHash,
+            amend: isAmend, push: pushAfterCommit
+        )
+    }
+
     private func rebuildFilteredFileLists() {
-        let query = fileFilterText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let query = fileFilterQuery
         let stagedRaw = changes.filter { $0.isStaged && !$0.isConflicted }
         let unstagedRaw = changes.filter { $0.isUnstaged || $0.isUntracked || $0.isConflicted }
 
@@ -571,30 +589,20 @@ final class RepositoryWorkspaceModel {
             unstagedFiles = unstagedRaw.filter { $0.path.lowercased().contains(query) }
         }
         if useTreeView {
-            rebuildTreeLists(includeSections: false, stagedRaw: stagedRaw, unstagedRaw: unstagedRaw)
+            rebuildTreeLists(includeSections: false)
         }
         reconcileAndRebuildChangeLists(query: query)
     }
 
-    private func rebuildTreeLists(
-        includeSections: Bool = true,
-        stagedRaw: [GitFileChange]? = nil,
-        unstagedRaw: [GitFileChange]? = nil
-    ) {
+    private func rebuildTreeLists(includeSections: Bool = true) {
         guard useTreeView else {
             stagedTreeRows = []
             unstagedTreeRows = []
-            allStagedTreeRows = []
-            allUnstagedTreeRows = []
             if includeSections {
                 rebuildChangeListSectionsOnly()
             }
             return
         }
-        let query = fileFilterText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let rawStaged = stagedRaw ?? changes.filter { $0.isStaged && !$0.isConflicted }
-        let rawUnstaged = unstagedRaw ?? changes.filter { $0.isUnstaged || $0.isUntracked || $0.isConflicted }
-
         stagedTreeRows = FlatFileTreeRow.flatten(
             changes: stagedFiles,
             staged: true,
@@ -607,25 +615,8 @@ final class RepositoryWorkspaceModel {
             collapsedDirectories: collapsedTreeDirectories,
             scopeKey: "unstaged"
         )
-        if query.isEmpty {
-            allStagedTreeRows = stagedTreeRows
-            allUnstagedTreeRows = unstagedTreeRows
-        } else {
-            allStagedTreeRows = FlatFileTreeRow.flatten(
-                changes: rawStaged,
-                staged: true,
-                collapsedDirectories: collapsedTreeDirectories,
-                scopeKey: "staged"
-            )
-            allUnstagedTreeRows = FlatFileTreeRow.flatten(
-                changes: rawUnstaged,
-                staged: false,
-                collapsedDirectories: collapsedTreeDirectories,
-                scopeKey: "unstaged"
-            )
-        }
         if includeSections {
-            rebuildChangeListSectionsOnly(query: query)
+            rebuildChangeListSectionsOnly()
         }
     }
 
@@ -656,7 +647,7 @@ final class RepositoryWorkspaceModel {
     }
 
     private func rebuildChangeListSectionsOnly(query precomputedQuery: String? = nil) {
-        let query = precomputedQuery ?? fileFilterText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let query = precomputedQuery ?? fileFilterQuery
         let changeByPath = Dictionary(changes.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
 
         changeListSections = changeListState.lists.map { list in
@@ -676,7 +667,6 @@ final class RepositoryWorkspaceModel {
                 filtered = allActive.filter { $0.path.lowercased().contains(query) }
             }
             let treeRows: [FlatFileTreeRow]
-            let allTreeRows: [FlatFileTreeRow]
             if useTreeView {
                 let scopeKey = "cl:\(list.id.uuidString)"
                 treeRows = FlatFileTreeRow.flatten(
@@ -685,26 +675,14 @@ final class RepositoryWorkspaceModel {
                     collapsedDirectories: collapsedTreeDirectories,
                     scopeKey: scopeKey
                 )
-                if query.isEmpty {
-                    allTreeRows = treeRows
-                } else {
-                    allTreeRows = FlatFileTreeRow.flatten(
-                        changes: allActive,
-                        staged: false,
-                        collapsedDirectories: collapsedTreeDirectories,
-                        scopeKey: scopeKey
-                    )
-                }
             } else {
                 treeRows = []
-                allTreeRows = []
             }
             return ChangeListSection(
                 list: list,
                 files: filtered,
                 allActiveFiles: allActive,
                 treeRows: treeRows,
-                allTreeRows: allTreeRows,
                 rememberedCleanCount: cleanRemembered
             )
         }
@@ -722,19 +700,8 @@ final class RepositoryWorkspaceModel {
                 collapsedDirectories: collapsedTreeDirectories,
                 scopeKey: "unversioned"
             )
-            if query.isEmpty {
-                allUnversionedTreeRows = unversionedTreeRows
-            } else {
-                allUnversionedTreeRows = FlatFileTreeRow.flatten(
-                    changes: allUnversionedFiles,
-                    staged: false,
-                    collapsedDirectories: collapsedTreeDirectories,
-                    scopeKey: "unversioned"
-                )
-            }
         } else {
             unversionedTreeRows = []
-            allUnversionedTreeRows = []
         }
     }
 
@@ -1552,7 +1519,33 @@ final class RepositoryWorkspaceModel {
     }
 
     func submitCommit() async {
-        guard canCommit else { return }
+        guard canCommit, pendingFilteredCommit == nil else { return }
+        if appStore?.settings.confirmFilteredCommit != false, let review = filteredCommitReview {
+            pendingFilteredCommit = review
+            return
+        }
+        await performCommit()
+    }
+
+    func showAllCommitFiles() {
+        pendingFilteredCommit = nil
+        fileFilterText = ""
+    }
+
+    func confirmFilteredCommit(_ review: FilteredCommitReview) async {
+        guard pendingFilteredCommit?.id == review.id else { return }
+        pendingFilteredCommit = nil
+        guard canCommit, filteredCommitReview?.scopeMatches(review) == true else {
+            errorMessage = L10n.t(
+                "提交范围或选项已变化，请重新检查后提交。",
+                "The commit scope or options changed. Review them before committing again."
+            )
+            return
+        }
+        await performCommit()
+    }
+
+    private func performCommit() async {
         let summary = commitSummary.trimmingCharacters(in: .whitespacesAndNewlines)
         let body = commitBody.trimmingCharacters(in: .whitespacesAndNewlines)
         let fullMessage = body.isEmpty ? summary : "\(summary)\n\n\(body)"
@@ -1595,6 +1588,20 @@ final class RepositoryWorkspaceModel {
                 }
                 activeDraftChangeListId = nil
             } else {
+                // Staging commits the entire index, including edits made outside GitX while the sheet was open.
+                if !fileFilterQuery.isEmpty {
+                    let expected = changes.filter { $0.isStaged && !$0.isConflicted }
+                    let summary = statusSummary
+                    let live = try await GitService.workingChanges(at: repository.path)
+                    guard live.branch == summary.currentBranch, live.headOID == summary.lastCommitHash,
+                          live.isDetachedHead == summary.isDetachedHead,
+                          live.changes.filter({ $0.isStaged && !$0.isConflicted }) == expected else {
+                        throw GitError.commandFailed(args: ["commit"], exitCode: 1, stderr: L10n.t(
+                            "分支或暂存内容已变化，请重新检查后提交。",
+                            "The branch or staged files changed. Review them before committing again."
+                        ))
+                    }
+                }
                 try await GitService.commit(at: repository.path, message: fullMessage, amend: amend)
             }
             didCommit = true

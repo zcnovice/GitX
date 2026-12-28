@@ -90,7 +90,6 @@ struct ChangeListSection: Identifiable, Sendable {
     let files: [GitFileChange]
     let allActiveFiles: [GitFileChange]
     let treeRows: [FlatFileTreeRow]
-    let allTreeRows: [FlatFileTreeRow]
     let rememberedCleanCount: Int
 }
 

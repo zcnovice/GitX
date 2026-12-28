@@ -94,6 +94,9 @@ struct RepositoryWorkspaceView: View {
             }
             .frame(width: workspaceWidth, height: max(1, workspaceGeo.size.height), alignment: .topLeading)
         }
+        .sheet(item: $model.pendingFilteredCommit) { review in
+            FilteredCommitSheet(model: model, review: review)
+        }
         .sheet(item: $model.pendingPush) { choice in
             BranchPushSheet(model: model, choice: choice)
         }

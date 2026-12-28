@@ -1515,6 +1515,8 @@ private struct CommitComposerView: View {
                 .background(Color(hex: 0xF59E0B).opacity(scheme == .dark ? 0.14 : 0.08), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
 
+            FilteredCommitNotice(model: model)
+
             TextField(lang.t("摘要（如 feat(ui): 优化仓库卡片状态）", "Summary (e.g. feat(ui): refine repo card status)"), text: $model.commitSummary)
                 .textFieldStyle(.plain)
                 .font(.system(size: 12.5, weight: .medium))

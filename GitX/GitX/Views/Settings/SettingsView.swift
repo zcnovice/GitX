@@ -246,6 +246,24 @@ struct SettingsView: View {
                             store.saveSettings()
                         }
                 }
+
+                cardDivider
+
+                Toggle(isOn: $bindableStore.settings.confirmFilteredCommit) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(lang.t("提交包含被筛选隐藏的文件时确认", "Confirm commits with filtered-out files"))
+                            .font(.system(size: 13, weight: .medium))
+                        Text(lang.t("关闭后仍会显示被筛选隐藏的待提交文件数量。", "The hidden file count stays visible even when confirmation is off."))
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .toggleStyle(.switch)
+                .tint(Color(hex: 0x4A8EF7))
+                .onChange(of: store.settings.confirmFilteredCommit) { _, _ in
+                    store.saveSettings()
+                }
             }
             .glassCard(cornerRadius: 18, padding: 16)
 

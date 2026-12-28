@@ -116,6 +116,7 @@ struct AppSettings: Codable, Equatable, Sendable {
     var aiProfiles: [AIProfile] = []
     var showCompactDashboard: Bool = false
     var autoRefreshEnabled: Bool = true
+    var confirmFilteredCommit: Bool = true
     var autoCheckUpdates: Bool = true
     var skippedUpdateVersion: String? = nil
     // Keep the resolved language for existing consumers and older versions of GitX.
@@ -166,6 +167,7 @@ struct AppSettings: Codable, Equatable, Sendable {
         case aiProfiles
         case showCompactDashboard
         case autoRefreshEnabled
+        case confirmFilteredCommit
         case autoCheckUpdates
         case skippedUpdateVersion
         case language
@@ -186,6 +188,7 @@ struct AppSettings: Codable, Equatable, Sendable {
         self.aiProfiles = try container.decodeIfPresent([AIProfile].self, forKey: .aiProfiles) ?? []
         self.showCompactDashboard = try container.decodeIfPresent(Bool.self, forKey: .showCompactDashboard) ?? false
         self.autoRefreshEnabled = try container.decodeIfPresent(Bool.self, forKey: .autoRefreshEnabled) ?? true
+        self.confirmFilteredCommit = try container.decodeIfPresent(Bool.self, forKey: .confirmFilteredCommit) ?? true
         self.autoCheckUpdates = try container.decodeIfPresent(Bool.self, forKey: .autoCheckUpdates) ?? true
         self.skippedUpdateVersion = try container.decodeIfPresent(String.self, forKey: .skippedUpdateVersion)
         self.language = decodedLanguage
