@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Filtered commit warning (macOS)** — The Changes and History composers show how many files in the commit are filtered out. Review their paths before committing, or disable the confirmation in General settings while keeping the warning.
+
 ## [0.2.2] - 2026-12-27
 
 ### Added
