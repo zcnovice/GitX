@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 @testable import GitX
 
@@ -169,5 +170,170 @@ struct ChangelistCommitTests {
         await model.submitCommit()
         #expect(model.errorMessage == nil)
         #expect(try await git("diff", "--name-only", "HEAD^", "HEAD") == "chosen\n")
+    }
+
+    @Test @MainActor func filteredChangelistReviewKeepsDraftAndOnlyIncludesCheckedFiles() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        try await prepare()
+        for name in ["Login.swift", "hidden file", "unchecked", "private"] {
+            try write(name, "content")
+        }
+        try await git("add", "unchecked")
+        let store = AppStore(persistence: RepoStorePersistence(baseDirectory: root.appendingPathComponent("store")))
+        store.settings.useChangesTreeView = true
+        let model = RepositoryWorkspaceModel(repository: SavedRepository(name: "Test", path: path), appStore: store)
+        defer { model.stopWatching() }
+        await model.refreshStatusAndChanges()
+        model.createChangeList(name: "private", comment: "", accentIndex: 0, setActive: false,
+                               excludeFromCommit: true, initialPaths: ["private"])
+        model.selectOnlyFilesForCommit(["Login.swift", "hidden file", "private"])
+        model.commitSummary = "login"
+        model.commitBody = "keep this draft"
+        model.pushAfterCommit = false
+        model.fileFilterText = "   "
+        #expect(model.filteredCommitReview == nil)
+        model.fileFilterText = "  LOGIN  "
+        #expect(model.filteredCommitReview?.hiddenPaths == ["hidden file"])
+        #expect(model.filteredCommitReview?.files.count == 2)
+        await model.submitCommit()
+        let first = try #require(model.pendingFilteredCommit)
+        #expect(try await git("log", "-1", "--format=%s") == "base\n")
+        model.pendingFilteredCommit = nil
+        #expect(model.commitSummary == "login" && model.commitBody == "keep this draft")
+        #expect(model.fileFilterText == "  LOGIN  ")
+        #expect(model.selectedCommitPaths == ["Login.swift", "hidden file"])
+        #expect(try await git("diff", "--cached", "--name-only") == "unchecked\n")
+
+        await model.submitCommit()
+        let second = try #require(model.pendingFilteredCommit)
+        await model.confirmFilteredCommit(first)
+        #expect(model.pendingFilteredCommit?.id == second.id)
+        await model.confirmFilteredCommit(second)
+        #expect(model.pendingFilteredCommit == nil && model.errorMessage == nil)
+        #expect(try await git("diff", "--name-only", "HEAD^", "HEAD") == "Login.swift\nhidden file\n")
+        #expect(try await git("diff", "--cached", "--name-only") == "unchecked\n")
+    }
+
+    @Test @MainActor func filteredStagingChecksIndexAndRejectsStaleConfirmation() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        try await prepare()
+        try write("old", "index version")
+        try await git("add", "old")
+        try write("old", "unstaged version")
+        try write("other", "not staged")
+        let store = AppStore(persistence: RepoStorePersistence(baseDirectory: root.appendingPathComponent("store")))
+        store.settings.changesViewMode = .staging
+        let model = RepositoryWorkspaceModel(repository: SavedRepository(name: "Test", path: path), appStore: store)
+        defer { model.stopWatching() }
+        await model.refreshStatusAndChanges()
+        model.fileFilterText = "OLD"
+        #expect(model.filteredCommitReview == nil)
+        model.fileFilterText = "no matches"
+        #expect(model.stagedFiles.isEmpty)
+        #expect(model.filteredCommitReview?.hiddenPaths == ["old"])
+        model.commitSummary = "stage"
+        model.pushAfterCommit = false
+        await model.submitCommit()
+        let first = try #require(model.pendingFilteredCommit)
+        try await git("add", "other")
+        await model.confirmFilteredCommit(first)
+        #expect(model.errorMessage != nil)
+        #expect(model.commitSummary == "stage" && model.pendingFilteredCommit == nil)
+        #expect(try await git("log", "-1", "--format=%s") == "base\n")
+        #expect(model.filteredCommitReview?.hiddenPaths.count == 2)
+
+        model.fileFilterText = "other"
+        await model.submitCommit()
+        let second = try #require(model.pendingFilteredCommit)
+        #expect(second.hiddenPaths == ["old"])
+        await model.confirmFilteredCommit(second)
+        #expect(model.errorMessage == nil)
+        #expect(try await git("show", "HEAD:old") == "index version")
+        #expect(try await git("diff", "--name-only") == "old\n")
+    }
+
+    @Test @MainActor func changedSelectionNeedsFreshReviewAndShowAllDoesNotCommit() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        try await prepare()
+        try write("first", "1")
+        try write("second", "2")
+        let store = AppStore(persistence: RepoStorePersistence(baseDirectory: root.appendingPathComponent("store")))
+        let model = RepositoryWorkspaceModel(repository: SavedRepository(name: "Test", path: path), appStore: store)
+        defer { model.stopWatching() }
+        await model.refreshStatusAndChanges()
+        model.selectOnlyFilesForCommit(["first"])
+        model.fileFilterText = "first"
+        #expect(model.filteredCommitReview == nil)
+        model.fileFilterText = "missing"
+        model.commitSummary = "draft"
+        model.pushAfterCommit = false
+        await model.submitCommit()
+        let review = try #require(model.pendingFilteredCommit)
+        model.selectedCommitPaths = ["second"]
+        await model.confirmFilteredCommit(review)
+        #expect(model.errorMessage != nil && model.pendingFilteredCommit == nil)
+        await model.submitCommit()
+        #expect(model.pendingFilteredCommit?.hiddenPaths == ["second"])
+        model.showAllCommitFiles()
+        #expect(model.filteredCommitReview == nil && model.commitSummary == "draft")
+        #expect(model.selectedCommitPaths == ["second"])
+        #expect(try await git("log", "-1", "--format=%s") == "base\n")
+    }
+
+    @Test @MainActor func disablingConfirmationKeepsNoticeAndPersistsAcrossLaunches() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        try await prepare()
+        try write("old", "staged")
+        try await git("add", "old")
+        let legacy = try JSONDecoder().decode(AppSettings.self, from: Data("{}".utf8))
+        #expect(legacy.confirmFilteredCommit)
+        let persistence = RepoStorePersistence(baseDirectory: root.appendingPathComponent("store"))
+        var settings = AppSettings(changesViewMode: .staging)
+        settings.confirmFilteredCommit = false
+        persistence.saveSettings(settings)
+        let store = AppStore(persistence: persistence)
+        #expect(!store.settings.confirmFilteredCommit)
+        let model = RepositoryWorkspaceModel(repository: SavedRepository(name: "Test", path: path), appStore: store)
+        defer { model.stopWatching() }
+        await model.refreshStatusAndChanges()
+        model.fileFilterText = "missing"
+        model.commitSummary = "filtered"
+        model.pushAfterCommit = false
+        #expect(model.filteredCommitReview?.hiddenPaths == ["old"])
+        await model.submitCommit()
+        #expect(model.pendingFilteredCommit == nil && model.errorMessage == nil)
+        #expect(try await git("log", "-1", "--format=%s") == "filtered\n")
+    }
+
+    @Test @MainActor func filteredCommitNoticeFitsNarrowPaneAndLongListsScroll() throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = AppStore(persistence: RepoStorePersistence(baseDirectory: root.appendingPathComponent("store")))
+        store.settings.changesViewMode = .staging
+        let model = RepositoryWorkspaceModel(repository: SavedRepository(name: "Test", path: path), appStore: store)
+        model.changes = (0..<100).map { i in
+            GitFileChange(path: String(repeating: "long-folder/", count: 8) + "\(i).swift", oldPath: nil,
+                          indexKind: .modified, workTreeKind: nil, isStaged: true, isUnstaged: false,
+                          isUntracked: false, isConflicted: false)
+        }
+        model.fileFilterText = "missing"
+        let review = try #require(model.filteredCommitReview)
+        #expect(review.hiddenPaths.count == 100)
+        for language in AppLanguage.allCases {
+            for scheme in [ColorScheme.light, .dark] {
+                let width = WorkspaceLayoutMetrics.changesLeftMinWidth - 26
+                let notice = FilteredCommitNotice(model: model)
+                    .environment(\.appLanguage, language)
+                    .environment(\.colorScheme, scheme)
+                    .frame(width: width)
+                    .fixedSize(horizontal: false, vertical: true)
+                let size = NSHostingView(rootView: notice).fittingSize
+                #expect(size.width == width && size.height > 0 && size.height <= 80)
+                let sheet = FilteredCommitSheet(model: model, review: review)
+                    .environment(\.appLanguage, language)
+                    .environment(\.colorScheme, scheme)
+                let sheetSize = NSHostingView(rootView: sheet).fittingSize
+                #expect(sheetSize.width == 480 && sheetSize.height <= 450)
+            }
+        }
     }
 }
