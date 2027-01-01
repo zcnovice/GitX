@@ -27,7 +27,7 @@ jobs:
       release_tag: ${{ steps.meta.outputs.release_tag }}
       version: ${{ steps.meta.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event_name == 'release' && github.event.release.tag_name || (github.event_name == 'workflow_dispatch' && inputs.release_tag || '') }}
       - name: Resolve release metadata
@@ -65,7 +65,7 @@ jobs:
         with:
           swift-version: swift-6.4.4-release
           swift-build: 6.4.4-RELEASE
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.0.x'
       - name: Ensure Inno Setup is installed
@@ -86,7 +86,7 @@ jobs:
             ./GitX.Windows/build.ps1 -Package
           }
       - name: Upload Windows installer artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: GitX-Windows-x64
           path: |
@@ -104,11 +104,11 @@ jobs:
       group: release-manifest-${{ needs.winui.outputs.release_tag }}
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.winui.outputs.release_tag }}
       - name: Download Windows installer artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: GitX-Windows-x64
           path: dist
